@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,10 +24,35 @@ type Worker struct {
 	children       map[string]*localChild
 }
 
-func runWorker(coordinatorURL, host string, port int) {
-	if host == "" {
-		host = localHostname()
+func (w *Worker) newHTTPHandler(token string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/spawn", w.handleSpawn)
+	mux.HandleFunc("/shutdown", w.handleShutdown)
+	mux.HandleFunc("/ping", func(rw http.ResponseWriter, r *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+	})
+	return wrapHTTPHandler(mux, token)
+}
+
+func runWorker(coordinatorURL, host, bind string, port int) {
+	bindHost, address := resolveListenAddr(bind, port)
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		fatalf("worker: listen on %s: %v", address, err)
 	}
+	port = listener.Addr().(*net.TCPAddr).Port
+	defer listener.Close()
+
+	if host == "" {
+		if isLoopbackHost(bindHost) {
+			host = listener.Addr().(*net.TCPAddr).IP.String()
+		} else {
+			host = localHostname()
+		}
+	}
+
+	token := authToken()
+	warnIfUnauthenticatedNonLoopback("worker", bindHost, token)
 
 	w := &Worker{
 		id:             newUUID(),
@@ -36,27 +62,22 @@ func runWorker(coordinatorURL, host string, port int) {
 		children:       make(map[string]*localChild),
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/spawn", w.handleSpawn)
-	mux.HandleFunc("/shutdown", w.handleShutdown)
-	mux.HandleFunc("/ping", func(rw http.ResponseWriter, r *http.Request) {
-		rw.WriteHeader(http.StatusOK)
-	})
-
 	server := &http.Server{
-		Addr:    fmt.Sprintf(":%d", port),
-		Handler: mux,
+		Addr:              listener.Addr().String(),
+		Handler:           w.newHTTPHandler(token),
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		IdleTimeout:       serverIdleTimeout,
 	}
 
 	go func() {
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 			fmt.Fprintf(os.Stderr, "[worker %s] server error: %v\n", w.id, err)
 			os.Exit(1)
 		}
 	}()
 	time.Sleep(100 * time.Millisecond)
 
-	logInfo("[worker %s] listening on %s:%d, object transport %s\n", w.id, host, port, natsURL())
+	logInfo("[worker %s] listening on %s (advertised %s:%d), object transport %s\n", w.id, listener.Addr().String(), host, port, natsURL())
 
 	w.sendHeartbeat() // immediate, so the coordinator can route to us without waiting a tick
 	go w.heartbeatLoop()
@@ -65,6 +86,11 @@ func runWorker(coordinatorURL, host string, port int) {
 }
 
 func (w *Worker) handleShutdown(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		rw.Header().Set("Allow", http.MethodPost)
+		http.Error(rw, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fmt.Fprintln(rw, "worker: shutting down")
 	if f, ok := rw.(http.Flusher); ok {

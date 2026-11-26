@@ -54,7 +54,12 @@ func writeForeignRecoveryFixture(t *testing.T, dir string) {
 		"Keeper/keeper.c": `#include "_st.h"
 static Value held;
 Value init_keeper(int n, Value* a) { held = st_nil(); return held; }
-Value hold(int n, Value* a) { held = a[0]; return st_nil(); }
+Value hold(int n, Value* a) {
+  int len = 0;
+  const char* id = st_bytes(a[0], &len);
+  held = st_isObject(a[0]) ? st_objid(id, len) : st_nil();
+  return st_nil();
+}
 Value pulse(int n, Value* a) { if (st_isObject(held)) { return st_send(held, "pulse:", n, a); } else { return st_nil(); } }
 Value fail(int n, Value* a) { st_signal("foreign failure"); return st_nil(); }
 `,

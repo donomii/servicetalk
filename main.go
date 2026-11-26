@@ -89,6 +89,18 @@ type pathFlag []string
 func (p *pathFlag) String() string     { return strings.Join(*p, string(filepath.ListSeparator)) }
 func (p *pathFlag) Set(v string) error { *p = append(*p, v); return nil }
 
+func registerBindAndAuthFlags(fs *flag.FlagSet, bind *string, token *string) {
+	fs.StringVar(bind, "bind", "", "listen host or host:port (default 127.0.0.1; also via SMT_BIND)")
+	fs.StringVar(bind, "listen", "", "alias for --bind")
+	fs.StringVar(token, "auth-token", "", "bearer auth token required on HTTP endpoints (also via SMT_AUTH_TOKEN)")
+}
+
+func applyAuthTokenFlag(token string) {
+	if token != "" {
+		os.Setenv(authTokenVar, token)
+	}
+}
+
 // runDefault is the entry point for `smt` with no subcommand.  It brings up
 // a coordinator on localhost and either runs a one-shot eval (--eval) or
 // drops into an interactive terminal REPL.
@@ -96,6 +108,8 @@ func runDefault(args []string) {
 	fs := flag.NewFlagSet("smt", flag.ExitOnError)
 	fs.Usage = func() { printUsage(fs.Output()) }
 	port := fs.Int("port", 8000, "coordinator listen port")
+	var bind, token string
+	registerBindAndAuthFlags(fs, &bind, &token)
 	mainClass := fs.String("main", "", "class to auto-spawn on startup (empty = none)")
 	eval := fs.String("eval", "", "evaluate this expression, print the result, and exit")
 	var paths pathFlag
@@ -104,6 +118,7 @@ func runDefault(args []string) {
 	fs.Parse(args)
 	setVerbose(verbose)
 	SetClassPath(paths)
+	applyAuthTokenFlag(token)
 
 	mode := ModeRepl
 	if *eval != "" {
@@ -114,12 +129,14 @@ func runDefault(args []string) {
 		*mainClass = builtMain
 		mode = ModeServe
 	}
-	runCoordinator(*port, *mainClass, mode, *eval)
+	runCoordinator(bind, *port, *mainClass, mode, *eval)
 }
 
 func runCoordinatorCmd(args []string) {
 	fs := flag.NewFlagSet("coordinator", flag.ExitOnError)
 	port := fs.Int("port", 8000, "coordinator listen port")
+	var bind, token string
+	registerBindAndAuthFlags(fs, &bind, &token)
 	mainClass := fs.String("main", "Main", "class to spawn on startup (empty to skip)")
 	eval := fs.String("eval", "", "evaluate this expression, print the result, and exit")
 	repl := fs.Bool("repl", false, "drop into terminal REPL after startup instead of blocking")
@@ -132,6 +149,7 @@ func runCoordinatorCmd(args []string) {
 	fs.Parse(args)
 	setVerbose(verbose)
 	SetClassPath(paths)
+	applyAuthTokenFlag(token)
 	if *regFile != "" {
 		os.Setenv("SMT_REGISTRY_FILE", *regFile)
 	}
@@ -156,7 +174,7 @@ func runCoordinatorCmd(args []string) {
 			*mainClass, mode, *eval = "", ModeScript, src
 		}
 	}
-	runCoordinator(*port, *mainClass, mode, *eval)
+	runCoordinator(bind, *port, *mainClass, mode, *eval)
 }
 
 func runWorkerCmd(args []string) {
@@ -164,13 +182,16 @@ func runWorkerCmd(args []string) {
 	coord := fs.String("coordinator", "http://localhost:8000", "coordinator URL")
 	host := fs.String("host", "", "advertised hostname (auto-detected if empty)")
 	port := fs.Int("port", 8001, "worker listen port")
+	var bind, token string
+	registerBindAndAuthFlags(fs, &bind, &token)
 	var paths pathFlag
 	fs.Var(&paths, "path", "directory to search for class files (repeatable; also via SMT_PATH)")
 	fs.BoolVar(&verbose, "verbose", true, "print worker lifecycle messages to stderr")
 	fs.Parse(args)
 	setVerbose(verbose)
 	SetClassPath(paths)
-	runWorker(*coord, *host, *port)
+	applyAuthTokenFlag(token)
+	runWorker(*coord, *host, bind, *port)
 }
 
 func runObjectCmd(args []string) {
@@ -202,6 +223,8 @@ func runObjectCmd(args []string) {
 func runReplCmd(args []string) {
 	fs := flag.NewFlagSet("repl", flag.ExitOnError)
 	port := fs.Int("port", 8000, "coordinator listen port")
+	var bind, token string
+	registerBindAndAuthFlags(fs, &bind, &token)
 	mainClass := fs.String("main", "", "class to auto-spawn on startup (empty = none)")
 	var paths pathFlag
 	fs.Var(&paths, "path", "directory to search for class files (repeatable; also via SMT_PATH)")
@@ -209,7 +232,8 @@ func runReplCmd(args []string) {
 	fs.Parse(args)
 	setVerbose(verbose)
 	SetClassPath(paths)
-	runCoordinator(*port, *mainClass, ModeRepl, "")
+	applyAuthTokenFlag(token)
+	runCoordinator(bind, *port, *mainClass, ModeRepl, "")
 }
 
 // runShellCmd boots a coordinator + Shell instance and drops into a
@@ -219,15 +243,18 @@ func runReplCmd(args []string) {
 func runShellCmd(args []string) {
 	fs := flag.NewFlagSet("shell", flag.ExitOnError)
 	port := fs.Int("port", 8000, "coordinator listen port")
+	var bind, token string
+	registerBindAndAuthFlags(fs, &bind, &token)
 	var paths pathFlag
 	fs.Var(&paths, "path", "directory to search for class files (repeatable; also via SMT_PATH)")
 	fs.BoolVar(&verbose, "verbose", false, "print coordinator/worker lifecycle messages to stderr")
 	fs.Parse(args)
 	setVerbose(verbose)
+	applyAuthTokenFlag(token)
 	// Auto-add binary-relative examples/shell so the user doesn't have
 	// to remember --path when running from a built tree or a bundle.
 	setShellClassPath(paths)
-	runCoordinator(*port, "", ModeShell, "")
+	runCoordinator(bind, *port, "", ModeShell, "")
 }
 
 func setShellClassPath(paths []string) {
@@ -263,7 +290,9 @@ func runShutdownCmd(args []string) {
 	fs := flag.NewFlagSet("shutdown", flag.ExitOnError)
 	port := fs.Int("port", 8000, "coordinator port to shut down")
 	host := fs.String("host", "localhost", "coordinator host")
+	token := fs.String("auth-token", "", "bearer auth token (also via SMT_AUTH_TOKEN)")
 	fs.Parse(args)
+	applyAuthTokenFlag(*token)
 	url := fmt.Sprintf("http://%s:%d/shutdown", *host, *port)
 	resp, err := rpcClient.Post(url, "text/plain", bytes.NewReader(nil))
 	if err != nil {

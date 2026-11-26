@@ -90,33 +90,7 @@ const (
 	ModeShell = "shell"
 )
 
-func runCoordinator(port int, mainClass string, mode string, evalExpr string) {
-	address := fmt.Sprintf(":%d", port)
-	if mode == ModeScript {
-		address = fmt.Sprintf("127.0.0.1:%d", port)
-	}
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		fatalf("coordinator: listen on port %d: %v", port, err)
-	} else {
-		port = listener.Addr().(*net.TCPAddr).Port
-	}
-	defer listener.Close()
-	coordinatorURL := selfURL(port)
-	if mode == ModeScript {
-		coordinatorURL = "http://" + listener.Addr().String()
-	}
-	c := &Coordinator{
-		registry:           make(map[string]*ObjectEntry),
-		myURL:              coordinatorURL,
-		workers:            make(map[string]*WorkerEntry),
-		children:           make(map[string]*localChild),
-		roots:              make(map[string]struct{}),
-		pulseInterval:      envDuration("SMT_PULSE_INTERVAL_MS", 10*time.Second, time.Millisecond),
-		stalePruneInterval: envDuration("SMT_STALE_PRUNE_INTERVAL_MS", 1*time.Second, time.Millisecond),
-		registryFile:       os.Getenv("SMT_REGISTRY_FILE"),
-	}
-
+func (c *Coordinator) newHTTPHandler(token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/register", c.handleRegister)
 	mux.HandleFunc("/deregister", c.handleDeregister)
@@ -172,23 +146,63 @@ func runCoordinator(port int, mainClass string, mode string, evalExpr string) {
 	// `coordinator shutdown` via /eval) so the response can flush before
 	// the workspace child dies.  Application's own exit endpoint — not
 	// a shell kill from outside.
-	mux.HandleFunc("/shutdown", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintln(w, "coordinator: shutting down")
-		if f, ok := w.(http.Flusher); ok {
-			f.Flush()
-		}
-		go func() {
-			time.Sleep(100 * time.Millisecond)
-			c.shutdownLocalChildren(5 * time.Second)
-			time.Sleep(50 * time.Millisecond)
-			os.Exit(0)
-		}()
-	})
+	mux.HandleFunc("/shutdown", c.handleShutdown)
+	return wrapHTTPHandler(mux, token)
+}
+
+func (c *Coordinator) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	fmt.Fprintln(w, "coordinator: shutting down")
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		c.shutdownLocalChildren(5 * time.Second)
+		time.Sleep(50 * time.Millisecond)
+		os.Exit(0)
+	}()
+}
+
+func runCoordinator(bind string, port int, mainClass string, mode string, evalExpr string) {
+	if mode == ModeScript {
+		bind = defaultBindHost
+	}
+	bindHost, address := resolveListenAddr(bind, port)
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		fatalf("coordinator: listen on %s: %v", address, err)
+	} else {
+		port = listener.Addr().(*net.TCPAddr).Port
+	}
+	defer listener.Close()
+	coordinatorURL := selfURL(port)
+	if mode == ModeScript || isLoopbackHost(bindHost) {
+		coordinatorURL = "http://" + listener.Addr().String()
+	}
+	token := authToken()
+	warnIfUnauthenticatedNonLoopback("coordinator", bindHost, token)
+	c := &Coordinator{
+		registry:           make(map[string]*ObjectEntry),
+		myURL:              coordinatorURL,
+		workers:            make(map[string]*WorkerEntry),
+		children:           make(map[string]*localChild),
+		roots:              make(map[string]struct{}),
+		pulseInterval:      envDuration("SMT_PULSE_INTERVAL_MS", 10*time.Second, time.Millisecond),
+		stalePruneInterval: envDuration("SMT_STALE_PRUNE_INTERVAL_MS", 1*time.Second, time.Millisecond),
+		registryFile:       os.Getenv("SMT_REGISTRY_FILE"),
+	}
 
 	server := &http.Server{
-		Addr:    fmt.Sprintf(":%d", port),
-		Handler: mux,
+		Addr:              listener.Addr().String(),
+		Handler:           c.newHTTPHandler(token),
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		IdleTimeout:       serverIdleTimeout,
 	}
 
 	go func() {
@@ -204,7 +218,7 @@ func runCoordinator(port int, mainClass string, mode string, evalExpr string) {
 		os.Exit(1)
 	}
 
-	logInfo("[coordinator] listening on port %d, object transport %s\n", port, natsURL())
+	logInfo("[coordinator] listening on %s, object transport %s\n", listener.Addr().String(), natsURL())
 
 	// Register coordinator itself as a Smalltalk object with a fixed ID.
 	// Objects can send messages to it using the symbol 'coordinator'.

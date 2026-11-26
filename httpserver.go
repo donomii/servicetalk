@@ -165,16 +165,19 @@ func (obj *ObjectServer) httpServerListen(portVal, handlerVal Value, handlerMeth
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		obj.httpServerHandleRequest(w, r)
 	})
-	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	bindHost := defaultHttpServerBindHost()
+	listener, err := net.Listen("tcp", net.JoinHostPort(bindHost, strconv.Itoa(port)))
 	if err != nil {
 		return obj.httpServerSignal(fmt.Sprintf("listenOn:: listen on port %d failed: %v", port, err))
 	}
 	actualPort := listener.Addr().(*net.TCPAddr).Port
 	srv := &http.Server{
-		Addr:         listener.Addr().String(),
-		Handler:      mux,
-		ReadTimeout:  httpServerDefaultReadTimeout,
-		WriteTimeout: httpServerDefaultWriteTimeout,
+		Addr:              listener.Addr().String(),
+		Handler:           mux,
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		ReadTimeout:       httpServerDefaultReadTimeout,
+		WriteTimeout:      httpServerDefaultWriteTimeout,
+		IdleTimeout:       serverIdleTimeout,
 	}
 	st.server = srv
 	st.port = actualPort

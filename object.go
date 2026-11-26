@@ -16,7 +16,10 @@ import (
 // rpcClient is the shared HTTP client for all internal peer-to-peer calls.
 // Its 30 s timeout matches the channel-select timeout in sendMessage and
 // prevents goroutine leaks when a peer is dead or slow.
-var rpcClient = &http.Client{Timeout: 30 * time.Second}
+var rpcClient = &http.Client{
+	Timeout:   30 * time.Second,
+	Transport: authRoundTripper{base: http.DefaultTransport},
+}
 
 type ObjectServer struct {
 	id             string

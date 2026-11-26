@@ -25,6 +25,8 @@ func runRunCmd(args []string) {
 
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	port := fs.Int("port", 8000, "coordinator listen port")
+	var bind, token string
+	registerBindAndAuthFlags(fs, &bind, &token)
 	mainClass := fs.String("main", "Main", "class to spawn on startup (empty to skip)")
 	eval := fs.String("eval", "", "evaluate this expression against the app, print, and exit")
 	var paths pathFlag
@@ -32,6 +34,7 @@ func runRunCmd(args []string) {
 	fs.BoolVar(&verbose, "verbose", true, "print lifecycle messages to stderr")
 	fs.Parse(args)
 	setVerbose(verbose)
+	applyAuthTokenFlag(token)
 
 	// The app directory leads the classpath so its classes win.
 	SetClassPath(append([]string{appDir}, paths...))
@@ -41,7 +44,7 @@ func runRunCmd(args []string) {
 		*mainClass = ""
 		mode = ModeEval
 	}
-	runCoordinator(*port, *mainClass, mode, *eval)
+	runCoordinator(bind, *port, *mainClass, mode, *eval)
 }
 
 // runBuildCmd compiles a self-contained single binary with the app's class

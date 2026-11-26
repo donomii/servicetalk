@@ -135,3 +135,83 @@ func TestForeignExecEngineManifest(t *testing.T) {
 		t.Fatalf("validate exec: %v", err)
 	}
 }
+
+func TestForeignCRuntimeFreesArgStrings(t *testing.T) {
+	if !strings.Contains(stRuntimeC, "args[i].kind == K_STRING || args[i].kind == K_OBJID") ||
+		!strings.Contains(stRuntimeC, "free(args[i].str);") {
+		t.Fatal("stRuntimeC should free args[i].str for K_STRING and K_OBJID before free(args)")
+	}
+}
+
+func TestForeignIdentifierValidation(t *testing.T) {
+	validC := &ForeignClassInfo{
+		Lang: "c",
+		Methods: []ForeignMethod{
+			{Selector: "increment", CFunc: "ccounter_increment"},
+			{Selector: "add:", CFunc: "_add_1"},
+		},
+	}
+	if _, err := generateGlueC(validC); err != nil {
+		t.Fatalf("valid C glue failed: %v", err)
+	}
+
+	for _, bad := range []string{"", "1bad", "foo-bar", "foo; system(\"id\")", "foo bar", "a::b"} {
+		info := &ForeignClassInfo{
+			Lang:    "c",
+			Methods: []ForeignMethod{{Selector: "x", CFunc: bad}},
+		}
+		if _, err := generateGlueC(info); err == nil {
+			t.Errorf("generateGlueC accepted invalid C identifier %q", bad)
+		}
+	}
+
+	validRust := &ForeignClassInfo{
+		Lang: "rust",
+		Methods: []ForeignMethod{
+			{Selector: "increment", CFunc: "increment"},
+			{Selector: "add:", CFunc: "crate::helpers::add_1"},
+		},
+	}
+	if _, err := generateGlueRust(validRust, "my-crate_1"); err != nil {
+		t.Fatalf("valid Rust glue failed: %v", err)
+	}
+
+	for _, bad := range []string{"", "1bad", "foo-bar", "foo(args); evil()", "a:::b", "::leading", "trailing::"} {
+		info := &ForeignClassInfo{
+			Lang:    "rust",
+			Methods: []ForeignMethod{{Selector: "x", CFunc: bad}},
+		}
+		if _, err := generateGlueRust(info, "ok_pkg"); err == nil {
+			t.Errorf("generateGlueRust accepted invalid Rust path %q", bad)
+		}
+	}
+
+	for _, badPkg := range []string{"1pkg", "pkg; evil", "pkg::sub", "pkg name"} {
+		if _, err := generateGlueRust(validRust, badPkg); err == nil {
+			t.Errorf("generateGlueRust accepted invalid Cargo package name %q", badPkg)
+		}
+	}
+
+	// Manifest parsing also rejects invalid C/Rust identifiers early.
+	dir := filepath.Join(t.TempDir(), "BadC")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "BadC.smt"), []byte(`(foreign-class BadC (cmethod x bad-ident))`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadForeignClass(dir); err == nil {
+		t.Fatal("LoadForeignClass accepted invalid cmethod identifier")
+	}
+
+	rdir := filepath.Join(t.TempDir(), "BadR")
+	if err := os.MkdirAll(rdir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rdir, "BadR.smt"), []byte(`(foreign-class BadR (rmethod x bad-path))`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadForeignClass(rdir); err == nil {
+		t.Fatal("LoadForeignClass accepted invalid rmethod path")
+	}
+}
