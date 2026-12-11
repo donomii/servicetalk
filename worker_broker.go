@@ -16,31 +16,31 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nats-io/nats.go"
+	"smt/broker"
 )
 
-// Spawning over NATS.  A worker subscribes to its own spawn subject on the
-// broker it already dials, so the coordinator reaches it without any
+// Spawning over the broker.  A worker subscribes to its own spawn subject on
+// the broker it already dials, so the coordinator reaches it without any
 // listening port on the worker's host: a worker behind NAT, in a cloud VPC or
 // at the far end of an SSH link needs only outbound connections.  The request
 // names the source bundle by digest; a worker without that digest in its
 // cache fetches the bundle once from the coordinator's /source-bundle.
 
-// errSpawnTooLargeForNATS marks a spawn request that does not fit in one NATS
-// message (a large snapshot or block definition).
-var errSpawnTooLargeForNATS = errors.New("spawn request exceeds the NATS message limit")
+// errSpawnTooLargeForBroker marks a spawn request that does not fit in one
+// broker call (a large snapshot or block definition).
+var errSpawnTooLargeForBroker = errors.New("spawn request exceeds the broker call limit")
 
 // Address names where the coordinator sends this worker's spawns, for logs.
 func (w WorkerEntry) Address() string {
 	if w.SpawnSubject != "" {
-		return "NATS " + w.SpawnSubject
+		return "broker " + w.SpawnSubject
 	} else {
 		return w.URL()
 	}
 }
 
 func workerSpawnSubject(workerID string) string {
-	return "smt." + natsClusterName() + ".worker." + natsSubjectToken(workerID) + ".spawn"
+	return "smt." + brokerClusterName() + ".worker." + brokerSubjectToken(workerID) + ".spawn"
 }
 
 // offeredBundles holds the bundles most recently sent to workers by digest,
@@ -100,10 +100,10 @@ func (c *Coordinator) handleSourceBundle(rw http.ResponseWriter, r *http.Request
 	}
 }
 
-// spawnOverNATS sends a spawn request to the worker's spawn subject.  No
+// spawnOverBroker sends a spawn request to the worker's spawn subject.  No
 // responders (the worker is gone, or its link to the broker is down) and a
 // timeout both mean the worker cannot be reached.
-func (c *Coordinator) spawnOverNATS(worker *WorkerEntry, req SpawnRequest) (SpawnResponse, error) {
+func (c *Coordinator) spawnOverBroker(worker *WorkerEntry, req SpawnRequest) (SpawnResponse, error) {
 	if req.SourceBundle != nil {
 		offerSourceBundle(req.SourceBundle)
 		req.SourceBundle = &SourceBundle{Digest: req.SourceBundle.Digest}
@@ -112,24 +112,22 @@ func (c *Coordinator) spawnOverNATS(worker *WorkerEntry, req SpawnRequest) (Spaw
 	body, err := json.Marshal(req)
 	if err != nil {
 		return SpawnResponse{}, fmt.Errorf("encode %s spawn for worker %s: %w", req.ClassName, worker.ID, err)
-	} else if len(body) > natsMaxCallBytes() {
-		return SpawnResponse{}, fmt.Errorf("spawn %s for worker %s encoded to %d bytes, maximum is %d (raise %s and the NATS server max_payload together): %w", req.ClassName, worker.ID, len(body), natsMaxCallBytes(), natsMaxCallBytesVar, errSpawnTooLargeForNATS)
+	} else if len(body) > brokerMaxCallBytes() {
+		return SpawnResponse{}, fmt.Errorf("spawn %s for worker %s encoded to %d bytes, maximum is %d (raise %s on every process together): %w", req.ClassName, worker.ID, len(body), brokerMaxCallBytes(), brokerMaxCallBytesVar, errSpawnTooLargeForBroker)
 	} else {
 	}
-	if err := initNATSTransport(); err != nil {
-		return SpawnResponse{}, fmt.Errorf("spawn %s on worker %s over NATS: %w: %w", req.ClassName, worker.ID, errWorkerUnreachable, err)
+	if err := initBrokerTransport(); err != nil {
+		return SpawnResponse{}, fmt.Errorf("spawn %s on worker %s over the broker: %w: %w", req.ClassName, worker.ID, errWorkerUnreachable, err)
 	} else {
 	}
 	msg, err := requestWithAck(worker.SpawnSubject, body, workerAckTimeout(), spawnTimeout()+5*time.Second)
-	if errors.Is(err, errWorkerUnreachable) {
-		return SpawnResponse{}, fmt.Errorf("spawn %s on worker %s over NATS subject %s: %w", req.ClassName, worker.ID, worker.SpawnSubject, err)
-	} else if err != nil {
-		return SpawnResponse{}, fmt.Errorf("spawn %s on worker %s over NATS subject %s: %w", req.ClassName, worker.ID, worker.SpawnSubject, err)
+	if err != nil {
+		return SpawnResponse{}, fmt.Errorf("spawn %s on worker %s over broker subject %s: %w", req.ClassName, worker.ID, worker.SpawnSubject, err)
 	} else {
 	}
 	var sr SpawnResponse
 	if err := json.Unmarshal(msg.Data, &sr); err != nil {
-		return SpawnResponse{}, fmt.Errorf("worker %s spawn response over NATS decode error: %w", worker.ID, err)
+		return SpawnResponse{}, fmt.Errorf("worker %s spawn response decode error: %w", worker.ID, err)
 	} else if sr.Error != "" {
 		return SpawnResponse{}, fmt.Errorf("worker %s spawn error: %s", worker.ID, sr.Error)
 	} else {
@@ -149,56 +147,58 @@ func workerAckTimeout() time.Duration {
 
 // requestWithAck publishes body and waits up to ackTimeout for a first reply
 // and, if that reply is an acknowledgement, up to resultTimeout for the result.
-// A worker answers at once with an acknowledgement, so silence means the
-// worker is gone even when the broker still routes the subject: across a
-// leaf-node link the broker kept a dead worker's interest and gave no "no
-// responders". A reply without the acknowledgement header is the result
-// (a worker from before acknowledgements).
-func requestWithAck(subject string, body []byte, ackTimeout, resultTimeout time.Duration) (*nats.Msg, error) {
-	inbox := nats.NewInbox()
-	sub, err := natsConn.SubscribeSync(inbox)
+// The broker answers itself when nobody subscribes to the subject ("no
+// responders") and when the worker's connection closes while it holds the
+// request ("responder gone").  The acknowledgement timeout covers a worker
+// that is connected but stuck.  A reply without the acknowledgement header is
+// the result (a worker from before acknowledgements).
+func requestWithAck(subject string, body []byte, ackTimeout, resultTimeout time.Duration) (*broker.Msg, error) {
+	inbox := broker.NewInbox()
+	sub, err := brokerConn.SubscribeSync(inbox)
 	if err != nil {
 		return nil, fmt.Errorf("subscribe reply inbox: %w", err)
 	} else {
 		defer sub.Unsubscribe()
 	}
-	if err := natsConn.PublishRequest(subject, inbox, body); err != nil {
+	if err := brokerConn.PublishRequest(subject, inbox, body); err != nil {
 		return nil, fmt.Errorf("publish: %w", err)
 	} else {
 	}
 	first, err := sub.NextMsg(ackTimeout)
-	if errors.Is(err, nats.ErrTimeout) {
+	if errors.Is(err, broker.ErrTimeout) {
 		return nil, fmt.Errorf("%w: no acknowledgement within %s", errWorkerUnreachable, ackTimeout)
 	} else if err != nil {
 		return nil, fmt.Errorf("%w: waiting for acknowledgement: %w", errWorkerUnreachable, err)
-	} else if first.Header.Get("Status") == "503" {
-		return nil, fmt.Errorf("%w: %w", errWorkerUnreachable, nats.ErrNoResponders)
+	} else if err := broker.StatusError(first); err != nil {
+		return nil, fmt.Errorf("%w: %w", errWorkerUnreachable, err)
 	} else if first.Header.Get(spawnAckHeader) != "accepted" {
 		return first, nil
 	} else {
 	}
 	result, err := sub.NextMsg(resultTimeout)
-	if errors.Is(err, nats.ErrTimeout) {
+	if errors.Is(err, broker.ErrTimeout) {
 		return nil, fmt.Errorf("%w: acknowledged but sent no result within %s", errWorkerUnreachable, resultTimeout)
 	} else if err != nil {
 		return nil, fmt.Errorf("%w: waiting for result: %w", errWorkerUnreachable, err)
+	} else if err := broker.StatusError(result); err != nil {
+		return nil, fmt.Errorf("%w: acknowledged, then %w", errWorkerUnreachable, err)
 	} else {
 		return result, nil
 	}
 }
 
-// serveSpawnsOverNATS subscribes the worker to its spawn subject.  The
+// serveSpawnsOverBroker subscribes the worker to its spawn subject.  The
 // subscription survives broker reconnects, so a worker whose link drops is
 // reachable again as soon as the link returns.
-func (w *Worker) serveSpawnsOverNATS() error {
-	if err := initNATSTransport(); err != nil {
+func (w *Worker) serveSpawnsOverBroker() error {
+	if err := initBrokerTransport(); err != nil {
 		return err
 	} else {
 	}
 	subject := workerSpawnSubject(w.id)
-	if _, err := natsConn.Subscribe(subject, func(msg *nats.Msg) { go w.answerNATSSpawn(msg) }); err != nil {
+	if _, err := brokerConn.Subscribe(subject, func(msg *broker.Msg) { go w.answerBrokerSpawn(msg) }); err != nil {
 		return fmt.Errorf("subscribe worker spawn subject %s: %w", subject, err)
-	} else if err := natsConn.Flush(); err != nil {
+	} else if err := brokerConn.Flush(10 * time.Second); err != nil {
 		return fmt.Errorf("confirm worker spawn subscription %s with the broker: %w", subject, err)
 	} else {
 		w.spawnSubject = subject
@@ -206,16 +206,16 @@ func (w *Worker) serveSpawnsOverNATS() error {
 	}
 }
 
-func (w *Worker) answerNATSSpawn(msg *nats.Msg) {
-	ack := &nats.Msg{Subject: msg.Reply, Header: nats.Header{spawnAckHeader: []string{"accepted"}}}
+func (w *Worker) answerBrokerSpawn(msg *broker.Msg) {
+	ack := &broker.Msg{Header: broker.Header{spawnAckHeader: []string{"accepted"}}}
 	if err := msg.RespondMsg(ack); err != nil {
-		logInfo("[worker %s] acknowledge NATS spawn request: %v\n", w.id, err)
+		logInfo("[worker %s] acknowledge spawn request: %v\n", w.id, err)
 	} else {
 	}
 	var req SpawnRequest
 	var resp SpawnResponse
 	if err := json.Unmarshal(msg.Data, &req); err != nil {
-		resp.Error = "bad worker spawn request over NATS: " + err.Error()
+		resp.Error = "bad worker spawn request over the broker: " + err.Error()
 	} else if bundle, err := w.completeSourceBundle(req.SourceBundle); err != nil {
 		resp.Error = err.Error()
 	} else {
@@ -229,7 +229,7 @@ func (w *Worker) answerNATSSpawn(msg *nats.Msg) {
 	}
 	body, _ := json.Marshal(resp)
 	if err := msg.Respond(body); err != nil {
-		logInfo("[worker %s] reply to NATS spawn of %s: %v\n", w.id, req.ClassName, err)
+		logInfo("[worker %s] reply to spawn of %s: %v\n", w.id, req.ClassName, err)
 	} else {
 	}
 }

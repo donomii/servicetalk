@@ -45,7 +45,7 @@ func TestServiceSubclassOverridesKeepMailboxOrdering(t *testing.T) {
 }
 
 type serviceTimeoutTransport struct {
- natsCoreTransport
+ brokerCoreTransport
  targetTimeout time.Duration
  unexpected bool
 }

@@ -62,7 +62,7 @@ func TestSelectorRefactorPreviewSaveAndStaleEdit(t *testing.T) {
  dir:=t.TempDir()
  source:="class RefactorProbe [ read [ ^ 7 ] twice [ ^ self read + self read ] ]"
  if err:=os.WriteFile(filepath.Join(dir,"RefactorProbe.st"),[]byte(source),0600);err!=nil { t.Fatal(err) } else {}
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  base:=startMCPTestCoordinator(t,broker.ClientURL(),dir)
  body,_:=json.Marshal(RefactorRequest{From:"read",To:"amount",Class:"RefactorProbe"})
  var preview RefactorResponse

@@ -158,46 +158,50 @@ cat > "$OUT" <<EOF
 apiVersion: v1
 kind: Service
 metadata:
-  name: $NAME-nats$NS_FIELD
+  name: $NAME-broker$NS_FIELD
   labels:
     app: $NAME
-    role: nats
+    role: broker
 spec:
   selector:
     app: $NAME
-    role: nats
+    role: broker
   ports:
-    - name: nats
-      port: 4222
-      targetPort: 4222
+    - name: broker
+      port: 4280
+      targetPort: 4280
 
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: $NAME-nats$NS_FIELD
+  name: $NAME-broker$NS_FIELD
   labels:
     app: $NAME
-    role: nats
+    role: broker
 spec:
   replicas: 1
   selector:
     matchLabels:
       app: $NAME
-      role: nats
+      role: broker
   template:
     metadata:
       labels:
         app: $NAME
-        role: nats
+        role: broker
     spec:
       containers:
-        - name: nats
-          image: nats:2
-          args: ["-js"]
+        - name: broker
+          image: $IMAGE_REF
+          imagePullPolicy: IfNotPresent
+          command: ["/app/run"]
+          args:
+            - broker
+            - --listen=0.0.0.0:4280
           ports:
-            - name: nats
-              containerPort: 4222
+            - name: broker
+              containerPort: 4280
 
 ---
 apiVersion: v1
@@ -251,11 +255,11 @@ spec:
           env:
             - name: SMT_HOST
               value: $NAME-coordinator
-            - name: SMT_NATS_URL
-              value: nats://$NAME-nats:4222
+            - name: SMT_BROKER_URL
+              value: smt://$NAME-broker:4280
             - name: SMT_CLUSTER
               value: $NAME
-            - name: SMT_NATS_STARTUP_TIMEOUT_MS
+            - name: SMT_BROKER_STARTUP_TIMEOUT_MS
               value: "60000"
             - name: SMT_SPAWN_TIMEOUT_MS
               value: "75000"
@@ -263,7 +267,7 @@ spec:
               value: "1024"
             - name: SMT_CONTROL_MAILBOX_SIZE
               value: "128"
-            - name: SMT_NATS_MAX_CALL_BYTES
+            - name: SMT_BROKER_MAX_CALL_BYTES
               value: "1048576"
             - name: SMT_INTERNAL_HTTP_MAX_BYTES
               value: "335544320"
@@ -331,11 +335,11 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
-            - name: SMT_NATS_URL
-              value: nats://$NAME-nats:4222
+            - name: SMT_BROKER_URL
+              value: smt://$NAME-broker:4280
             - name: SMT_CLUSTER
               value: $NAME
-            - name: SMT_NATS_STARTUP_TIMEOUT_MS
+            - name: SMT_BROKER_STARTUP_TIMEOUT_MS
               value: "60000"
             - name: SMT_SPAWN_TIMEOUT_MS
               value: "75000"
@@ -343,7 +347,7 @@ spec:
               value: "1024"
             - name: SMT_CONTROL_MAILBOX_SIZE
               value: "128"
-            - name: SMT_NATS_MAX_CALL_BYTES
+            - name: SMT_BROKER_MAX_CALL_BYTES
               value: "1048576"
             - name: SMT_INTERNAL_HTTP_MAX_BYTES
               value: "335544320"

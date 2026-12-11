@@ -20,7 +20,7 @@ func TestCloneLoadedDefinitionAndInheritedSuper(t *testing.T) {
  for name,source:=range map[string]string{"CloneParent.st":"class CloneParent [ value [ ^ 3 ] ]","CloneChild.st":"class CloneChild extends CloneParent [ | count | initialize [ count := 4 ] value [ ^ super value + count ] count: n [ count := n ] ]"} {
   if err:=os.WriteFile(filepath.Join(dir,name),[]byte(source),0600);err!=nil { t.Fatal(err) } else {}
  }
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  base:=startMCPTestCoordinator(t,broker.ClientURL(),dir)
  sourceTestEval(t,base,"original := CloneChild new")
  if err:=os.WriteFile(filepath.Join(dir,"CloneParent.st"),[]byte("class CloneParent [ value [ ^ 100 ] ]"),0600);err!=nil { t.Fatal(err) } else {}

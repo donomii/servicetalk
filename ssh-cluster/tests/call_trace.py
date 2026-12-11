@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Trace, at the Mac hub, every NATS message one object call causes.
+"""Trace, at the Mac broker, every message one object call causes.
 
-Spawns a WhereAmI on the given machine (mac or devbox), turns on the hub's
-protocol trace, makes one call, turns the trace off, and prints the hub's
+Spawns a WhereAmI on the given machine (mac or devbox), turns on the Mac
+broker's trace, makes one call, turns the trace off, and prints the broker's
 message lines from that call with milliseconds since the call started.
+Messages between two devbox processes stay on the devbox broker and do not
+appear.
 """
 import json
 import re
@@ -19,7 +21,7 @@ import smtnode  # noqa: E402
 from dead_worker_probe import HUB_LOG, set_hub_trace  # noqa: E402
 from first_call_timing import latest_worker  # noqa: E402
 
-STAMP = re.compile(r"^\[\d+\] (\d{4}/\d\d/\d\d \d\d:\d\d:\d\d\.\d{6}) \[TRC\] (.*)$")
+STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}) \[broker\] trace (.*)$")
 
 
 def main():
@@ -42,7 +44,7 @@ def main():
             continue
         else:
             pass
-        at = datetime.strptime(found.group(1), "%Y/%m/%d %H:%M:%S.%f").timestamp()
+        at = datetime.strptime(found.group(1), "%Y-%m-%dT%H:%M:%S.%f").timestamp()
         text = found.group(2)
         if at < started - 0.01 or at > started + took / 1000 + 0.01:
             continue

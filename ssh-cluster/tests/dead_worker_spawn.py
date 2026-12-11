@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kill the devbox worker (screen quit, no warning) and time the next spawns, one at a time.
 
-A spawn routed to the dead worker should get NATS 'no responders' at once and
+A spawn routed to the dead worker should get the broker's 'no responders' at once and
 move to the Mac worker; this shows how long each spawn takes and where it lands.
 """
 import json

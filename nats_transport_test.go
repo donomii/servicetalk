@@ -15,47 +15,47 @@ import (
 	"testing"
 	"time"
 
-	natsserver "github.com/nats-io/nats-server/v2/server"
+	"smt/broker"
 )
 
-type fakeNATSResponder struct {
+type fakeBrokerResponder struct {
 	body []byte
 }
 
-func (r *fakeNATSResponder) Respond(body []byte) error {
+func (r *fakeBrokerResponder) Respond(body []byte) error {
 	r.body = body
 	return nil
 }
 
-type blockingNATSResponder struct {
+type blockingBrokerResponder struct {
 	started chan struct{}
 	release chan struct{}
 }
 
-func (r *blockingNATSResponder) Respond([]byte) error {
+func (r *blockingBrokerResponder) Respond([]byte) error {
 	close(r.started)
 	<-r.release
 	return nil
 }
 
-type signalingNATSResponder struct {
+type signalingBrokerResponder struct {
 	body []byte
 	done chan struct{}
 }
 
-func (r *signalingNATSResponder) Respond(body []byte) error {
+func (r *signalingBrokerResponder) Respond(body []byte) error {
 	r.body = body
 	close(r.done)
 	return nil
 }
 
 func TestNATSTransportDispatchesMethodCall(t *testing.T) {
-	withNATSTestServer(t, func() {
+	withBrokerTestServer(t, func() {
 		callee := &ObjectServer{
 			id:       "callee",
 			classDef: &ClassDef{Name: "Thing", Methods: map[string]*MethodDef{}},
 		}
-		if err := callee.startNATSReceiver(); err != nil {
+		if err := callee.startBrokerReceiver(); err != nil {
 			t.Fatal(err)
 		}
 
@@ -63,7 +63,7 @@ func TestNATSTransportDispatchesMethodCall(t *testing.T) {
 		caller.registry.Store("callee", ObjectEntry{
 			ID:        "callee",
 			ClassName: "Thing",
-			Subject:   natsSubjectForObject("callee"),
+			Subject:   brokerSubjectForObject("callee"),
 		})
 
 		got := caller.sendMessage(ObjVal("callee"), "class", nil)
@@ -74,17 +74,17 @@ func TestNATSTransportDispatchesMethodCall(t *testing.T) {
 }
 
 func TestHTTPObjectDebugGatewayUsesNATS(t *testing.T) {
-	withNATSTestServer(t, func() {
+	withBrokerTestServer(t, func() {
 		callee := &ObjectServer{
 			id:       "callee",
 			classDef: &ClassDef{Name: "Thing", Methods: map[string]*MethodDef{}},
 		}
-		if err := callee.startNATSReceiver(); err != nil {
+		if err := callee.startBrokerReceiver(); err != nil {
 			t.Fatal(err)
 		}
 
 		c := &Coordinator{registry: map[string]*ObjectEntry{
-			"callee": {ID: "callee", ClassName: "Thing", Subject: natsSubjectForObject("callee")},
+			"callee": {ID: "callee", ClassName: "Thing", Subject: brokerSubjectForObject("callee")},
 		}}
 
 		callBody, _ := json.Marshal(CallRequest{Method: "class"})
@@ -119,8 +119,8 @@ func TestHTTPObjectDebugGatewayUsesNATS(t *testing.T) {
 }
 
 func TestNATSSubjectUsesClusterNamespace(t *testing.T) {
-	t.Setenv(natsClusterVar, "dev.cluster 1")
-	got := natsSubjectForObject("coordinator")
+	t.Setenv(brokerClusterVar, "dev.cluster 1")
+	got := brokerSubjectForObject("coordinator")
 	want := "smt.dev_cluster_1.obj.coordinator.call"
 	if got != want {
 		t.Fatalf("subject = %q, want %q", got, want)
@@ -128,7 +128,7 @@ func TestNATSSubjectUsesClusterNamespace(t *testing.T) {
 }
 
 func TestNATSObjectMailboxSerializesConcurrentCalls(t *testing.T) {
-	withNATSTestServer(t, func() {
+	withBrokerTestServer(t, func() {
 		cd, err := ParseClassSource(`
 (class Counter
   (vars count)
@@ -144,10 +144,10 @@ func TestNATSObjectMailboxSerializesConcurrentCalls(t *testing.T) {
 			classDef:     cd,
 			instanceVars: map[string]Value{"count": Nil},
 		}
-		if err := callee.startNATSReceiver(); err != nil {
+		if err := callee.startBrokerReceiver(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := sendNATSCall(natsSubjectForObject("counter"), "initialize", nil, 5*time.Second); err != nil {
+		if _, err := sendBrokerCall(brokerSubjectForObject("counter"), "initialize", nil, 5*time.Second); err != nil {
 			t.Fatal(err)
 		}
 
@@ -156,14 +156,14 @@ func TestNATSObjectMailboxSerializesConcurrentCalls(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				if _, err := sendNATSCall(natsSubjectForObject("counter"), "increment", nil, 5*time.Second); err != nil {
+				if _, err := sendBrokerCall(brokerSubjectForObject("counter"), "increment", nil, 5*time.Second); err != nil {
 					t.Errorf("increment: %v", err)
 				}
 			}()
 		}
 		wg.Wait()
 
-		reply, err := sendNATSCall(natsSubjectForObject("counter"), "value", nil, 5*time.Second)
+		reply, err := sendBrokerCall(brokerSubjectForObject("counter"), "value", nil, 5*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +174,7 @@ func TestNATSObjectMailboxSerializesConcurrentCalls(t *testing.T) {
 }
 
 func TestNATSObjectMailboxAllowsReentrantSelfCall(t *testing.T) {
-	withNATSTestServer(t, func() {
+	withBrokerTestServer(t, func() {
 		cd, err := ParseClassSource(`
 (class Reentrant
   (method outer () (send self inner))
@@ -191,13 +191,13 @@ func TestNATSObjectMailboxAllowsReentrantSelfCall(t *testing.T) {
 		callee.registry.Store("reentrant", ObjectEntry{
 			ID:        "reentrant",
 			ClassName: "Reentrant",
-			Subject:   natsSubjectForObject("reentrant"),
+			Subject:   brokerSubjectForObject("reentrant"),
 		})
-		if err := callee.startNATSReceiver(); err != nil {
+		if err := callee.startBrokerReceiver(); err != nil {
 			t.Fatal(err)
 		}
 
-		reply, err := sendNATSCall(natsSubjectForObject("reentrant"), "outer", nil, 5*time.Second)
+		reply, err := sendBrokerCall(brokerSubjectForObject("reentrant"), "outer", nil, 5*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,13 +211,13 @@ func TestNATSObjectMailboxRejectsWhenFull(t *testing.T) {
 	obj := &ObjectServer{
 		id:             "busy",
 		classDef:       &ClassDef{Name: "Busy", Methods: map[string]*MethodDef{}},
-		mailbox:        make(chan objectNATSCall, 1),
-		controlMailbox: make(chan objectNATSCall, 1),
+		mailbox:        make(chan objectBrokerCall, 1),
+		controlMailbox: make(chan objectBrokerCall, 1),
 	}
-	obj.mailbox <- objectNATSCall{}
-	responder := &fakeNATSResponder{}
+	obj.mailbox <- objectBrokerCall{}
+	responder := &fakeBrokerResponder{}
 
-	obj.dispatchNATSCall(MessageRequest{MsgID: "m1", Method: "work"}, responder)
+	obj.dispatchBrokerCall(MessageRequest{MsgID: "m1", Method: "work"}, responder)
 
 	var reply ReplyRequest
 	if err := json.Unmarshal(responder.body, &reply); err != nil {
@@ -235,13 +235,13 @@ func TestNATSObjectControlMailboxRejectsWhenFull(t *testing.T) {
 	obj := &ObjectServer{
 		id:             "busy-control",
 		classDef:       &ClassDef{Name: "Busy", Methods: map[string]*MethodDef{}},
-		mailbox:        make(chan objectNATSCall, 1),
-		controlMailbox: make(chan objectNATSCall, 1),
+		mailbox:        make(chan objectBrokerCall, 1),
+		controlMailbox: make(chan objectBrokerCall, 1),
 	}
-	obj.controlMailbox <- objectNATSCall{}
-	responder := &fakeNATSResponder{}
+	obj.controlMailbox <- objectBrokerCall{}
+	responder := &fakeBrokerResponder{}
 
-	obj.dispatchNATSCall(MessageRequest{MsgID: "m1", Method: "pulse:"}, responder)
+	obj.dispatchBrokerCall(MessageRequest{MsgID: "m1", Method: "pulse:"}, responder)
 
 	var reply ReplyRequest
 	if err := json.Unmarshal(responder.body, &reply); err != nil {
@@ -258,12 +258,12 @@ func TestNATSObjectControlMailboxRejectsWhenFull(t *testing.T) {
 func TestNATSControlMailboxRunsWhileApplicationReplyIsBlocked(t *testing.T) {
 	obj := &ObjectServer{id: "control-priority", classDef: &ClassDef{Name: "Thing", Methods: map[string]*MethodDef{}}}
 	obj.ensureMailbox()
-	blocked := &blockingNATSResponder{started: make(chan struct{}), release: make(chan struct{})}
-	obj.mailbox <- objectNATSCall{req: MessageRequest{MsgID: "application", Method: "class"}, msg: blocked}
+	blocked := &blockingBrokerResponder{started: make(chan struct{}), release: make(chan struct{})}
+	obj.mailbox <- objectBrokerCall{req: MessageRequest{MsgID: "application", Method: "class"}, msg: blocked}
 	<-blocked.started
 
-	control := &signalingNATSResponder{done: make(chan struct{})}
-	obj.controlMailbox <- objectNATSCall{req: MessageRequest{MsgID: "control", Method: "class"}, msg: control}
+	control := &signalingBrokerResponder{done: make(chan struct{})}
+	obj.controlMailbox <- objectBrokerCall{req: MessageRequest{MsgID: "control", Method: "class"}, msg: control}
 	select {
 	case <-control.done:
 	case <-time.After(time.Second):
@@ -293,13 +293,13 @@ func TestMessageCallTimeoutUsesSelectorArgument(t *testing.T) {
 }
 
 func TestNATSCallRejectsOversizedPayloadBeforeBrokerRequest(t *testing.T) {
-	t.Setenv(natsMaxCallBytesVar, "32")
-	_, err := sendNATSCall("smt.default.obj.target.call", "echo:", []Value{StrVal(strings.Repeat("x", 64))}, time.Second)
+	t.Setenv(brokerMaxCallBytesVar, "32")
+	_, err := sendBrokerCall("smt.default.obj.target.call", "echo:", []Value{StrVal(strings.Repeat("x", 64))}, time.Second)
 	if err == nil {
-		t.Fatal("sendNATSCall accepted oversized payload")
+		t.Fatal("sendBrokerCall accepted oversized payload")
 	}
 	msg := err.Error()
-	for _, want := range []string{"smt.default.obj.target.call.echo:", "maximum is 32", natsMaxCallBytesVar} {
+	for _, want := range []string{"smt.default.obj.target.call.echo:", "maximum is 32", brokerMaxCallBytesVar} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("error = %q, want substring %q", msg, want)
 		}
@@ -308,32 +308,32 @@ func TestNATSCallRejectsOversizedPayloadBeforeBrokerRequest(t *testing.T) {
 
 func TestNATSRecoversAfterServerRestart(t *testing.T) {
 	port := freePort(t)
-	srv := startNATSTestServerOnPort(t, port)
+	srv := startBrokerTestServerOnPort(t, port)
 	defer srv.Shutdown()
 
-	t.Setenv(natsURLVar, "nats://127.0.0.1:"+strconv.Itoa(port))
+	t.Setenv(brokerURLVar, "smt://127.0.0.1:"+strconv.Itoa(port))
 	activeTransport.Close()
 
 	callee := &ObjectServer{
 		id:       "restart-callee",
 		classDef: &ClassDef{Name: "Thing", Methods: map[string]*MethodDef{}},
 	}
-	if err := callee.startNATSReceiver(); err != nil {
+	if err := callee.startBrokerReceiver(); err != nil {
 		t.Fatal(err)
 	}
-	subject := natsSubjectForObject("restart-callee")
-	if _, err := sendNATSCall(subject, "class", nil, 5*time.Second); err != nil {
+	subject := brokerSubjectForObject("restart-callee")
+	if _, err := sendBrokerCall(subject, "class", nil, 5*time.Second); err != nil {
 		t.Fatalf("pre-restart call: %v", err)
 	}
 
 	srv.Shutdown()
-	srv = startNATSTestServerOnPort(t, port)
+	srv = startBrokerTestServerOnPort(t, port)
 	defer srv.Shutdown()
 
 	deadline := time.Now().Add(10 * time.Second)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		reply, err := sendNATSCall(subject, "class", nil, time.Second)
+		reply, err := sendBrokerCall(subject, "class", nil, time.Second)
 		if err == nil && reply.Result.Kind == "string" && reply.Result.Str == "Thing" {
 			return
 		}
@@ -344,15 +344,15 @@ func TestNATSRecoversAfterServerRestart(t *testing.T) {
 }
 
 func BenchmarkNATSTrafficSmallCalls(b *testing.B) {
-	withNATSTestServer(b, func() {
+	withBrokerTestServer(b, func() {
 		callee := &ObjectServer{
 			id:       "bench-callee",
 			classDef: &ClassDef{Name: "Thing", Methods: map[string]*MethodDef{}},
 		}
-		if err := callee.startNATSReceiver(); err != nil {
+		if err := callee.startBrokerReceiver(); err != nil {
 			b.Fatal(err)
 		}
-		subject := natsSubjectForObject("bench-callee")
+		subject := brokerSubjectForObject("bench-callee")
 
 		start := time.Now()
 		latencies := make([]time.Duration, 0, benchmarkLatencySampleCap(b.N))
@@ -360,7 +360,7 @@ func BenchmarkNATSTrafficSmallCalls(b *testing.B) {
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			callStart := time.Now()
-			reply, err := sendNATSCall(subject, "class", nil, 5*time.Second)
+			reply, err := sendBrokerCall(subject, "class", nil, 5*time.Second)
 			if len(latencies) < cap(latencies) {
 				latencies = append(latencies, time.Since(callStart))
 			}
@@ -372,13 +372,13 @@ func BenchmarkNATSTrafficSmallCalls(b *testing.B) {
 			}
 		}
 		b.StopTimer()
-		reportNATSTrafficMetrics(b, start, b.N, callee)
+		reportBrokerTrafficMetrics(b, start, b.N, callee)
 		reportLatencyMetrics(b, latencies)
 	})
 }
 
 func BenchmarkNATSTrafficFanout(b *testing.B) {
-	withNATSTestServer(b, func() {
+	withBrokerTestServer(b, func() {
 		const objectCount = 64
 		subjects := make([]string, 0, objectCount)
 		for i := 0; i < objectCount; i++ {
@@ -387,10 +387,10 @@ func BenchmarkNATSTrafficFanout(b *testing.B) {
 				id:       id,
 				classDef: &ClassDef{Name: "Thing", Methods: map[string]*MethodDef{}},
 			}
-			if err := callee.startNATSReceiver(); err != nil {
+			if err := callee.startBrokerReceiver(); err != nil {
 				b.Fatal(err)
 			}
-			subjects = append(subjects, natsSubjectForObject(id))
+			subjects = append(subjects, brokerSubjectForObject(id))
 		}
 
 		var next atomic.Uint64
@@ -400,7 +400,7 @@ func BenchmarkNATSTrafficFanout(b *testing.B) {
 		b.RunParallel(func(pb *testing.PB) {
 			for pb.Next() {
 				idx := int(next.Add(1)-1) % len(subjects)
-				reply, err := sendNATSCall(subjects[idx], "class", nil, 5*time.Second)
+				reply, err := sendBrokerCall(subjects[idx], "class", nil, 5*time.Second)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -410,20 +410,20 @@ func BenchmarkNATSTrafficFanout(b *testing.B) {
 			}
 		})
 		b.StopTimer()
-		reportNATSTrafficMetrics(b, start, b.N)
+		reportBrokerTrafficMetrics(b, start, b.N)
 	})
 }
 
 func BenchmarkNATSTrafficPulse(b *testing.B) {
-	withNATSTestServer(b, func() {
+	withBrokerTestServer(b, func() {
 		callee := &ObjectServer{
 			id:       "bench-pulse",
 			classDef: &ClassDef{Name: "Thing", Methods: map[string]*MethodDef{}},
 		}
-		if err := callee.startNATSReceiver(); err != nil {
+		if err := callee.startBrokerReceiver(); err != nil {
 			b.Fatal(err)
 		}
-		subject := natsSubjectForObject("bench-pulse")
+		subject := brokerSubjectForObject("bench-pulse")
 
 		start := time.Now()
 		latencies := make([]time.Duration, 0, benchmarkLatencySampleCap(b.N))
@@ -431,7 +431,7 @@ func BenchmarkNATSTrafficPulse(b *testing.B) {
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			callStart := time.Now()
-			reply, err := sendNATSCall(subject, "pulse:", []Value{NumVal(float64(time.Now().UnixMilli() + int64(i) + 1))}, 5*time.Second)
+			reply, err := sendBrokerCall(subject, "pulse:", []Value{NumVal(float64(time.Now().UnixMilli() + int64(i) + 1))}, 5*time.Second)
 			if len(latencies) < cap(latencies) {
 				latencies = append(latencies, time.Since(callStart))
 			}
@@ -443,13 +443,13 @@ func BenchmarkNATSTrafficPulse(b *testing.B) {
 			}
 		}
 		b.StopTimer()
-		reportNATSTrafficMetrics(b, start, b.N, callee)
+		reportBrokerTrafficMetrics(b, start, b.N, callee)
 		reportLatencyMetrics(b, latencies)
 	})
 }
 
 func BenchmarkNATSTrafficLargePayload(b *testing.B) {
-	withNATSTestServer(b, func() {
+	withBrokerTestServer(b, func() {
 		cd, err := ParseClassSource(`
 (class Echo
   (method echo: (x) x))
@@ -462,10 +462,10 @@ func BenchmarkNATSTrafficLargePayload(b *testing.B) {
 			classDef:     cd,
 			instanceVars: map[string]Value{},
 		}
-		if err := callee.startNATSReceiver(); err != nil {
+		if err := callee.startBrokerReceiver(); err != nil {
 			b.Fatal(err)
 		}
-		subject := natsSubjectForObject("bench-echo")
+		subject := brokerSubjectForObject("bench-echo")
 		payload := strings.Repeat("x", 64*1024)
 
 		start := time.Now()
@@ -473,7 +473,7 @@ func BenchmarkNATSTrafficLargePayload(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			reply, err := sendNATSCall(subject, "echo:", []Value{StrVal(payload)}, 5*time.Second)
+			reply, err := sendBrokerCall(subject, "echo:", []Value{StrVal(payload)}, 5*time.Second)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -482,36 +482,32 @@ func BenchmarkNATSTrafficLargePayload(b *testing.B) {
 			}
 		}
 		b.StopTimer()
-		reportNATSTrafficMetrics(b, start, b.N, callee)
+		reportBrokerTrafficMetrics(b, start, b.N, callee)
 	})
 }
 
-func withNATSTestServer(t testing.TB, run func()) {
+func withBrokerTestServer(t testing.TB, run func()) {
 	t.Helper()
-	srv := startNATSTestServerOnPort(t, -1)
+	srv := startBrokerTestServerOnPort(t, -1)
 	defer srv.Shutdown()
 
-	t.Setenv(natsURLVar, srv.ClientURL())
+	t.Setenv(brokerURLVar, srv.ClientURL())
 	activeTransport.Close()
 	defer activeTransport.Close()
 
 	run()
 }
 
-func startNATSTestServerOnPort(t testing.TB, port int) *natsserver.Server {
+// startBrokerTestServerOnPort starts a broker on port, or on any free port when port is -1.
+func startBrokerTestServerOnPort(t testing.TB, port int) *broker.Server {
 	t.Helper()
-	srv, err := natsserver.NewServer(&natsserver.Options{
-		Host:   "127.0.0.1",
-		Port:   port,
-		NoLog:  true,
-		NoSigs: true,
-	})
+	if port < 0 {
+		port = 0
+	} else {
+	}
+	srv, err := broker.Listen("127.0.0.1:"+strconv.Itoa(port), broker.Options{Logf: func(string, ...any) {}})
 	if err != nil {
 		t.Fatal(err)
-	}
-	go srv.Start()
-	if !srv.ReadyForConnections(10 * time.Second) {
-		t.Fatal("NATS server did not become ready")
 	}
 	return srv
 }
@@ -526,7 +522,7 @@ func benchmarkLatencySampleCap(n int) int {
 	return n
 }
 
-func reportNATSTrafficMetrics(b *testing.B, start time.Time, calls int, objects ...*ObjectServer) {
+func reportBrokerTrafficMetrics(b *testing.B, start time.Time, calls int, objects ...*ObjectServer) {
 	elapsed := time.Since(start).Seconds()
 	if elapsed > 0 {
 		b.ReportMetric(float64(calls)/elapsed, "msg_per_s")

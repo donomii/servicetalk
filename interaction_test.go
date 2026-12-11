@@ -18,7 +18,7 @@ func interactiveTestRuntime(t *testing.T) string {
   if err!=nil{t.Fatal(err)}else{}
   if err:=os.WriteFile(filepath.Join(dir,name),source,0600);err!=nil{t.Fatal(err)}else{}
  }
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  return startMCPTestCoordinator(t,broker.ClientURL(),dir)
 }
 

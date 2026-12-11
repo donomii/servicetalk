@@ -16,7 +16,7 @@ func TestSpawnBundleOverridesHostAndEnvironmentSources(t *testing.T) {
  directory:=t.TempDir()
  if err:=os.WriteFile(filepath.Join(directory,"BundledVersion.st"),[]byte("class BundledVersion [ value [ ^ 'host' ] ]"),0600);err!=nil { t.Fatal(err) } else {}
  t.Setenv("SMT_PATH",directory)
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  base:=startMCPTestCoordinator(t,broker.ClientURL(),directory)
  for _,remote:=range []bool{false,true} {
   if remote { startBundleTestWorker(t,base,broker.ClientURL()) } else {}
@@ -36,7 +36,7 @@ func startBundleTestWorker(t *testing.T,base,broker string) {
  if err!=nil { t.Fatal(err) } else {}
  port:=freePort(t);workerURL:="http://127.0.0.1:"+strconv.Itoa(port)
  command:=exec.Command(bin,"worker","--coordinator",base,"--host","127.0.0.1","--port",strconv.Itoa(port),"--verbose=false")
- command.Env=append(os.Environ(),"SMT_EMBED_NATS=",natsURLVar+"="+broker,natsClusterVar+"="+cluster)
+ command.Env=append(os.Environ(),"SMT_EMBED_BROKER=",brokerURLVar+"="+broker,brokerClusterVar+"="+cluster)
  command.Stdout,command.Stderr=os.Stderr,os.Stderr
  if err:=command.Start();err!=nil { t.Fatal(err) } else {}
  done:=make(chan error,1);go func(){done<-command.Wait()}()

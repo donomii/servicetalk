@@ -1,5 +1,6 @@
-// natsprobe sends a request to one NATS subject at a fixed interval and prints
-// what came back for each: a reply, "no responders", or a timeout.
+// brokerprobe sends a request to one broker subject at a fixed interval and
+// prints what came back for each: a reply, an acknowledgement, "no
+// responders", "responder gone", or a timeout.
 //
 // Each line is: send time (unix ms), outcome, milliseconds to the outcome.
 package main
@@ -13,12 +14,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nats-io/nats.go"
+	"smt/broker"
 )
 
 func main() {
-	url := flag.String("url", "", "NATS URL")
-	tokenFile := flag.String("token-file", "", "file holding the NATS token")
+	url := flag.String("url", "", "broker URL, smt://host:port")
+	tokenFile := flag.String("token-file", "", "file holding the broker token")
 	subject := flag.String("subject", "", "subject to probe")
 	every := flag.Duration("every", 50*time.Millisecond, "interval between requests")
 	run := flag.Duration("for", 15*time.Second, "how long to probe")
@@ -26,13 +27,13 @@ func main() {
 	flag.Parse()
 	token, err := os.ReadFile(*tokenFile)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "natsprobe:", err)
+		fmt.Fprintln(os.Stderr, "brokerprobe:", err)
 		os.Exit(2)
 	} else {
 	}
-	nc, err := nats.Connect(*url, nats.Token(strings.TrimSpace(string(token))))
+	nc, err := broker.Connect(*url, broker.ClientOptions{Name: "brokerprobe", Token: strings.TrimSpace(string(token))})
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "natsprobe:", err)
+		fmt.Fprintln(os.Stderr, "brokerprobe:", err)
 		os.Exit(2)
 	} else {
 	}
@@ -44,11 +45,13 @@ func main() {
 		wg.Add(1)
 		go func(sent time.Time) {
 			defer wg.Done()
-			msg, err := nc.Request(*subject, []byte("natsprobe"), *timeout)
+			msg, err := nc.Request(*subject, []byte("brokerprobe"), *timeout)
 			outcome := "reply"
-			if errors.Is(err, nats.ErrNoResponders) {
+			if errors.Is(err, broker.ErrNoResponders) {
 				outcome = "no-responders"
-			} else if errors.Is(err, nats.ErrTimeout) {
+			} else if errors.Is(err, broker.ErrResponderGone) {
+				outcome = "responder-gone"
+			} else if errors.Is(err, broker.ErrTimeout) {
 				outcome = "timeout"
 			} else if err != nil {
 				outcome = "error:" + err.Error()

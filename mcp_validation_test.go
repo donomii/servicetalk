@@ -26,7 +26,7 @@ func TestMCPRejectsInvalidValuesBeforeDispatch(t *testing.T) {
 }
 
 func TestMCPRequestSizeLimit(t *testing.T) {
-	t.Setenv(natsMaxCallBytesVar, "64")
+	t.Setenv(brokerMaxCallBytesVar, "64")
 	c := &Coordinator{}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(strings.Repeat("x", 65)))

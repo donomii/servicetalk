@@ -188,7 +188,7 @@ type WorkerEntry struct {
 	ID             string    `json:"id"`
 	Host           string    `json:"host"`
 	Port           int       `json:"port"`
-	SpawnSubject   string    `json:"spawnSubject,omitempty"` // NATS subject taking spawn requests; empty for an HTTP-only worker
+	SpawnSubject   string    `json:"spawnSubject,omitempty"` // broker subject taking spawn requests; empty for an HTTP-only worker
 	InFlightSpawns int       `json:"inFlightSpawns"`
 	AssignedSpawns uint64    `json:"assignedSpawns"`
 	LastSeen       time.Time `json:"-"`
@@ -207,7 +207,7 @@ type WorkerHeartbeatRequest struct {
 	WorkerID string `json:"workerId"`
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
-	SpawnSubject string `json:"spawnSubject,omitempty"` // NATS subject on which the worker takes spawn requests; Port is 0 when the worker has no HTTP listener
+	SpawnSubject string `json:"spawnSubject,omitempty"` // broker subject on which the worker takes spawn requests; Port is 0 when the worker has no HTTP listener
 }
 
 // RegistryResponse carries the full live-object registry.

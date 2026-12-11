@@ -12,7 +12,7 @@ import (
 
 func shellTestRuntime(t *testing.T) string {
  t.Helper()
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  return startMCPTestCoordinator(t,broker.ClientURL(),t.TempDir())
 }
 

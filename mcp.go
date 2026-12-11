@@ -40,11 +40,11 @@ func (c *Coordinator) handleMCP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Coordinator) readMCP(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, int64(natsMaxCallBytes()))
+	r.Body = http.MaxBytesReader(w, r.Body, int64(brokerMaxCallBytes()))
 	body, err := io.ReadAll(r.Body)
 	var req MCPRequest
 	if _, oversized := err.(*http.MaxBytesError); oversized {
-		http.Error(w, "MCP request exceeds SMT_NATS_MAX_CALL_BYTES", http.StatusRequestEntityTooLarge)
+		http.Error(w, "MCP request exceeds SMT_BROKER_MAX_CALL_BYTES", http.StatusRequestEntityTooLarge)
 	} else if err != nil || !utf8.Valid(body) || !json.Valid(body) {
 		writeMCP(w, MCPResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &MCPError{-32700, "invalid MCP JSON request"}})
 	} else if err := json.Unmarshal(body, &req); err != nil || !validMCPRequest(req) {
@@ -267,12 +267,12 @@ func (c *Coordinator) objectSnapshot() []ObjectEntry {
 
 const mcpTools = `{"tools":[
 {"name":"eval","description":"Evaluate Smalltalk or S-expressions in the persistent workspace. Can create objects and perform side effects. Uncaught signals fail the tool call.","inputSchema":{"type":"object","properties":{"code":{"type":"string"},"participantId":{"type":"string"}},"required":["code"],"additionalProperties":false}},
-{"name":"objects","description":"List registered objects with IDs, class names and NATS subjects.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+{"name":"objects","description":"List registered objects with IDs, class names and broker subjects.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
 {"name":"inspect","description":"Inspect fields, methods, active calls, waits, host/PID/worker placement, and a sampled reference path from a GC root.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{"objectId":{"type":"string"}},"required":["objectId"],"additionalProperties":false}},
 {"name":"call","description":"Send a method to an object. Arguments use ServiceTalk Value objects (kind and num/str/objid/bool/char). Can perform side effects.","inputSchema":{"type":"object","properties":{"objectId":{"type":"string"},"method":{"type":"string"},"participantId":{"type":"string"},"args":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["number","string","objid","bool","character","nil"]},"num":{"type":"number"},"str":{"type":"string"},"objid":{"type":"string"},"bool":{"type":"boolean"},"char":{"type":"integer","minimum":0,"maximum":1114111}},"required":["kind"],"additionalProperties":false}}},"required":["objectId","method"],"additionalProperties":false}},
 {"name":"session","description":"Join the shared object pool as a human or agent; inspect participants, publications and activity; publish with expectedRevision, bind into your workspace, leave an attributed note, or leave. Participant IDs are attribution, not authentication. Use participantId on eval/call for isolated scratch bindings and attributed activity.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["status","join","leave","publish","unpublish","bind","note"]},"participantId":{"type":"string"},"name":{"type":"string"},"kind":{"type":"string","enum":["human","agent"]},"binding":{"type":"string"},"text":{"type":"string","maxLength":2000},"expectedRevision":{"type":"integer","minimum":0},"value":{"type":"object","properties":{"kind":{"type":"string","enum":["number","string","objid","bool","character","nil"]},"num":{"type":"number"},"str":{"type":"string"},"objid":{"type":"string"},"bool":{"type":"boolean"},"char":{"type":"integer"}},"required":["kind"],"additionalProperties":false}},"required":["action"],"additionalProperties":false}},
 {"name":"metrics","description":"Read coordinator spawn and pulse counts, errors and latency totals.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{},"additionalProperties":false}}
 ]}`
 
-// Keep the same upper bound as the existing inspector's NATS control calls.
+// Keep the same upper bound as the existing inspector's broker control calls.
 const inspectionTimeout = 2 * time.Second

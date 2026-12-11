@@ -25,7 +25,7 @@ func TestUnknownMessagesPropagateAndHandlersRemainUsable(t *testing.T) {
 	for name, source := range classes {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0600); err != nil { t.Fatal(err) } else {}
 	}
-	broker := startNATSTestServerOnPort(t, -1)
+	broker := startBrokerTestServerOnPort(t, -1)
 	t.Cleanup(broker.Shutdown)
 	base := startMCPTestCoordinator(t, broker.ClientURL(), dir)
 	for _, receiver := range []string{"'hello'", "42", "true", "nil", "$x", "{}", "Dictionary new", "[42]", "Unhandled new", "HttpClient new", "HttpServer new", "RobotsMatcher new", "SitemapParser new", "Process new", "self", "coordinator"} {
@@ -47,7 +47,7 @@ func TestUnknownMessagesPropagateAndHandlersRemainUsable(t *testing.T) {
 }
 
 func TestComparatorReadsAndFailuresKeepArrayUsable(t *testing.T) {
-	broker := startNATSTestServerOnPort(t, -1)
+	broker := startBrokerTestServerOnPort(t, -1)
 	t.Cleanup(broker.Shutdown)
 	base := startMCPTestCoordinator(t, broker.ClientURL(), ".")
 	for _, test := range []struct{ code, want string }{
@@ -71,7 +71,7 @@ func TestScriptRejectsMissingMessagesAndClasses(t *testing.T) {
 }
 
 func TestNumericDivisionFailuresAndModuloSyntax(t *testing.T) {
-	broker := startNATSTestServerOnPort(t, -1)
+	broker := startBrokerTestServerOnPort(t, -1)
 	t.Cleanup(broker.Shutdown)
 	base := startMCPTestCoordinator(t, broker.ClientURL(), ".")
 	for _, code := range []string{"1 / 0", "1 // 0", `1 \\ 0`, "0 reciprocal", "1 / 'oops'"} {

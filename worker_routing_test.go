@@ -10,12 +10,12 @@ import (
 )
 
 func TestNATSURLForLogRedactsCredentials(t *testing.T) {
-	t.Setenv(natsURLVar, "nats://tok3n-secret@127.0.0.1:4222, nats://user:pa55@10.0.0.2:4222,nats://127.0.0.1:4223")
-	got := natsURLForLog()
-	if strings.Contains(got, "tok3n-secret") || strings.Contains(got, "pa55") || strings.Contains(got, "user") {
-		t.Fatalf("natsURLForLog() = %q, still shows a credential", got)
-	} else if !strings.Contains(got, "127.0.0.1:4222") || !strings.Contains(got, "10.0.0.2:4222") || !strings.Contains(got, "nats://127.0.0.1:4223") {
-		t.Fatalf("natsURLForLog() = %q, lost a server address", got)
+	t.Setenv(brokerURLVar, "smt://tok3n-secret@127.0.0.1:4280")
+	got := brokerURLForLog()
+	if strings.Contains(got, "tok3n-secret") {
+		t.Fatalf("brokerURLForLog() = %q, still shows a credential", got)
+	} else if !strings.Contains(got, "smt://REDACTED@127.0.0.1:4280") {
+		t.Fatalf("brokerURLForLog() = %q, lost a server address", got)
 	} else {
 	}
 }

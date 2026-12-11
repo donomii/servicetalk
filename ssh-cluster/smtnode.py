@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Run a ServiceTalk cluster split across this Mac and the devbox, joined only by SSH.
 
-Every listener binds 127.0.0.1.  The Mac runs the NATS hub, the coordinator
-and one worker; the devbox runs a NATS leaf and one worker.  Workers open no
-port: they take spawn requests on their NATS subject.  One SSH connection
-carries the traffic:
+Every listener binds 127.0.0.1.  The Mac runs a broker (smt broker), the
+coordinator and one worker; the devbox runs a broker linked to the Mac's, and
+one worker.  Workers open no port: they take spawn requests on their broker
+subject.  One SSH connection carries the traffic:
 
   devbox 127.0.0.1:<coordinator_port>  -R->  Mac coordinator
-  devbox 127.0.0.1:<leaf_port>         -R->  Mac NATS hub, leaf-node port
+  devbox 127.0.0.1:<upstream_port>     -R->  Mac broker (the devbox broker's upstream link)
 
 The same file runs on both machines; cluster.json sits beside it.
 """
@@ -88,7 +88,7 @@ def smt_binary():
 def runtime_env(token):
     env = dict(os.environ)
     env.update({
-        "SMT_NATS_URL": f"nats://{token}@{LOOPBACK}:{CONFIG['nats_port']}",
+        "SMT_BROKER_URL": f"smt://{token}@{LOOPBACK}:{CONFIG['broker_port']}",
         "SMT_CLUSTER": CONFIG["cluster"],
         "SMT_AUTH_TOKEN": token,
         "SMT_BIND": LOOPBACK,
@@ -118,35 +118,26 @@ def say(role, text):
 
 # ---- roles -------------------------------------------------------------------
 
-def nats_conf(where, token):
-    """The Mac runs the hub; the devbox runs a leaf that dials the hub through the tunnel.
+def broker_argv(where):
+    """The Mac's broker stands alone; the devbox's links upstream to it through the tunnel.
 
-    Objects on each machine talk to their own local server, so calls between two
+    Objects on each machine talk to their own local broker, so calls between two
     devbox objects stay on the devbox.  Only traffic with a Mac object, or the
-    coordinator, crosses the tunnel.
+    coordinator, crosses the tunnel.  The token comes from the token file, so it
+    never appears in a process list.
     """
-    leaf = f"{LOOPBACK}:{CONFIG['leaf_port']}"
-    common = (
-        f'listen: "{LOOPBACK}:{CONFIG["nats_port"]}"\n'
-        f'authorization {{ token: "{token}" }}\n'
-        "max_payload: 1MB\n"
-    )
+    argv = [str(smt_binary()), "broker", "--listen", f"{LOOPBACK}:{CONFIG['broker_port']}",
+            "--token-file", str(token_path()), "--name", where]
     if where == "mac":
-        return common + f'leafnodes {{ listen: "{leaf}", authorization {{ user: "leaf", password: "{token}" }} }}\n'
+        return argv
     else:
-        return common + f'leafnodes {{ remotes: [ {{ url: "nats-leaf://leaf:{token}@{leaf}" }} ] }}\n'
+        return argv + ["--upstream", f"smt://{LOOPBACK}:{CONFIG['upstream_port']}"]
 
 
-def run_nats(args):
-    token = read_token()
-    conf = secret_dir() / "nats.conf"
-    conf.write_text(nats_conf(args.where, token))
-    os.chmod(conf, 0o600)
-    server = HERE / "build" / f"nats-server-{local_goos()}-{local_goarch()}"
-    if not server.exists():
-        raise SystemExit(f"smtnode: {server} is missing; run build.xsh")
-    else:
-        os.execv(str(server), [str(server), "-c", str(conf)])
+def run_broker(args):
+    read_token()
+    argv = broker_argv(args.where)
+    os.execv(argv[0], argv)
 
 
 def run_coordinator(_args):
@@ -172,7 +163,7 @@ def tunnel_argv():
     -tt and a remote command give the connection an interactive session, which
     makes both OpenSSH ends set TCP_NODELAY.  Under -N neither end does, and
     Nagle's algorithm holds the second of two quick writes (an HTTP body after
-    its headers, a NATS message after another) for a full round trip.
+    its headers, a broker frame after another) for a full round trip.
     sleep exits when the session's terminal closes with the connection.
     """
     c = CONFIG
@@ -184,7 +175,7 @@ def tunnel_argv():
         "-o", "ServerAliveCountMax=3",
         "-o", "ClearAllForwardings=no",
         "-R", f"{LOOPBACK}:{c['coordinator_port']}:{LOOPBACK}:{c['coordinator_port']}",
-        "-R", f"{LOOPBACK}:{c['leaf_port']}:{LOOPBACK}:{c['leaf_port']}",
+        "-R", f"{LOOPBACK}:{c['upstream_port']}:{LOOPBACK}:{c['broker_port']}",
         c["devbox_host"],
         "sleep", "infinity",
     ]
@@ -216,7 +207,7 @@ def remote(*words):
     return ["ssh", "-o", "BatchMode=yes", CONFIG["devbox_host"], *words]
 
 
-DEVBOX_SESSIONS = (("smt-nats", "nats"), ("smt-worker", "worker"))
+DEVBOX_SESSIONS = (("smt-broker", "broker"), ("smt-worker", "worker"))
 
 
 def remote_start(session, role):
@@ -232,19 +223,18 @@ def remote_stop(session):
 def remote_sigterm(role):
     """SIGTERM our devbox process for role.
 
-    screen quit sends SIGHUP: nats-server takes that as 'reload config' and
-    survives, and a worker dies of it leaving its objects running (as after a
-    crash).  SIGTERM stops nats-server, and makes a worker stop its objects first.
+    screen quit sends SIGHUP: a worker dies of it leaving its objects running
+    (as after a crash).  SIGTERM makes a worker stop its objects first, and
+    stops the broker.
     """
     d = CONFIG["devbox_dir"]
-    pattern = f"{d}/build/nats-server-linux-arm64" if role == "nats" else f"{d}/build/smt-linux-arm64 worker"
-    return remote("pkill", "-TERM", "-f", pattern)
+    return remote("pkill", "-TERM", "-f", f"{d}/build/smt-linux-arm64 {role}")
 
 
 def stop_devbox():
     for session, role in reversed(DEVBOX_SESSIONS):
         subprocess.run(remote_sigterm(role), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(1 if role == "nats" else 6)
+        time.sleep(1 if role == "broker" else 6)
         subprocess.run(remote_stop(session), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -270,9 +260,9 @@ def spawn_local(role, *extra):
 def run_up(_args):
     ensure_token()
     procs = {}
-    procs["nats"] = spawn_local("nats", "--where", "mac")
-    if not wait_for_port(CONFIG["nats_port"], 10):
-        raise SystemExit(f"smtnode: NATS did not listen on {LOOPBACK}:{CONFIG['nats_port']} within 10s; see {log_dir() / 'nats.log'}")
+    procs["broker"] = spawn_local("broker", "--where", "mac")
+    if not wait_for_port(CONFIG["broker_port"], 10):
+        raise SystemExit(f"smtnode: the broker did not listen on {LOOPBACK}:{CONFIG['broker_port']} within 10s; see {log_dir() / 'broker.log'}")
     else:
         pass
     procs["coordinator"] = spawn_local("coordinator")
@@ -320,7 +310,7 @@ def post_shutdown(name, port):
 
 
 def run_down(_args):
-    """Workers first (SIGTERM makes each stop its objects), then the coordinator, NATS and the tunnel.
+    """Workers first (SIGTERM makes each stop its objects), then the coordinator, the broker and the tunnel.
 
     Objects run in their own process groups, so killing a worker's group does
     not reach them; the worker's SIGTERM handler stops them deliberately.
@@ -418,9 +408,9 @@ def is_loopback_addr(addr):
 
 
 def run_exposure(_args):
-    """Fail if any smt, nats-server or our ssh process listens beyond loopback."""
-    ours = ("smt", "nats", "ssh")
-    ports = {str(CONFIG[k]) for k in ("coordinator_port", "nats_port", "leaf_port")}
+    """Fail if any smt or ssh process of ours listens beyond loopback."""
+    ours = ("smt", "ssh")
+    ports = {str(CONFIG[k]) for k in ("coordinator_port", "broker_port", "upstream_port")}
     bad = []
     for addr, program in listeners():
         port = addr.rsplit(":", 1)[-1]
@@ -444,9 +434,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="role", required=True)
     sub.add_parser("token").set_defaults(fn=lambda _a: print(token_path()) if ensure_token() else None)
-    n = sub.add_parser("nats")
+    n = sub.add_parser("broker")
     n.add_argument("--where", choices=["mac", "devbox"], required=True)
-    n.set_defaults(fn=run_nats)
+    n.set_defaults(fn=run_broker)
     sub.add_parser("coordinator").set_defaults(fn=run_coordinator)
     w = sub.add_parser("worker")
     w.add_argument("--where", choices=["mac", "devbox"], required=True)

@@ -14,7 +14,7 @@ func debuggerTestRuntime(t *testing.T) string {
  dir:=t.TempDir()
  source:="class DebugProbe [ | total tail | initialize [ total := 0. tail := 0 ] run: n [ total := total + 1. total := total + n. tail := tail + 1. ^ total ] fail [ total := total + 1. 'broken' signal. tail := tail + 1. ^ total ] value [ ^ total ] ]"
  if err:=os.WriteFile(filepath.Join(dir,"DebugProbe.st"),[]byte(source),0600);err!=nil { t.Fatal(err) } else {}
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  return startMCPTestCoordinator(t,broker.ClientURL(),dir)
 }
 

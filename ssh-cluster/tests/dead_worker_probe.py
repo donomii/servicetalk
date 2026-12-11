@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Probe the devbox worker's spawn subject every 50 ms while its screen is quit.
 
-Shows, from the Mac hub's side, when requests stop being answered and whether
-they then get 'no responders' or time out, and for how long.
+Shows, from the Mac broker's side, when requests stop being answered and
+whether they then get 'no responders', 'responder gone' or time out, and for
+how long.
 """
 import os
 import re
@@ -17,7 +18,7 @@ sys.path.insert(0, str(HERE.parent))
 import smtnode  # noqa: E402
 
 REPO = HERE.parent.parent
-PROBE = HERE.parent / "build" / "natsprobe"
+PROBE = HERE.parent / "build" / "brokerprobe"
 
 
 def devbox_subject():
@@ -29,49 +30,68 @@ def devbox_subject():
         return found[-1]
 
 
-HUB_CONF = smtnode.secret_dir() / "nats.conf"
-HUB_LOG = HERE.parent / "logs" / "nats.log"
-TRACE_LINES = "debug: true\ntrace: true\n"
+HUB_LOG = HERE.parent / "logs" / "broker.log"
+TRACE_STATE = re.compile(r"\[broker\] trace (true|false)$")
 
 
 def hub_pid():
-    found = subprocess.run(["pgrep", "-f", "nats-server-darwin"], capture_output=True, text=True).stdout.split()
+    found = subprocess.run(["pgrep", "-f", "smt-darwin-arm64 broker"], capture_output=True, text=True).stdout.split()
     if len(found) != 1:
-        raise SystemExit(f"dead_worker_probe: expected one Mac nats-server, found {found}")
+        raise SystemExit(f"dead_worker_probe: expected one Mac broker, found {found}")
     else:
         return int(found[0])
 
 
+def hub_tracing():
+    states = [m.group(1) for m in map(TRACE_STATE.search, HUB_LOG.read_text(errors="replace").splitlines()) if m]
+    return bool(states) and states[-1] == "true"
+
+
 def set_hub_trace(on):
-    """Turn the hub's protocol trace on or off with a config reload (SIGHUP)."""
-    conf = HUB_CONF.read_text().replace(TRACE_LINES, "")
-    HUB_CONF.write_text(conf + TRACE_LINES if on else conf)
-    os.kill(hub_pid(), signal.SIGHUP)
-    time.sleep(1)
+    """Turn the Mac broker's message trace on or off; SIGUSR1 toggles it."""
+    if hub_tracing() != on:
+        os.kill(hub_pid(), signal.SIGUSR1)
+    else:
+        pass
+    deadline = time.time() + 5
+    while hub_tracing() != on and time.time() < deadline:
+        time.sleep(0.05)
+    if hub_tracing() != on:
+        raise SystemExit(f"dead_worker_probe: the Mac broker did not log 'trace {str(on).lower()}' within 5s")
+    else:
+        pass
 
 
 def show_hub_trace(subject, start_offset):
-    """Print the hub's trace lines about the probed subject and the leaf's interest in it."""
+    """Print the Mac broker's trace lines about the probed subject, its replies, and the devbox link."""
     token = subject.split(".")[3]
     lines = HUB_LOG.read_text(errors="replace").splitlines()[start_offset:]
-    print("hub trace (LS+/LS- for the worker's subject, and the last messages forwarded to the leaf):")
+    print("Mac broker trace (subscriptions to the worker's subject, the last requests sent down the link, broker answers):")
     forwarded = []
+    answers = 0
     for line in lines:
-        if token in line and ("LS-" in line or "LS+" in line):
+        if token in line and (" SUB " in line or " UNSUB " in line):
             for kept in forwarded[-3:]:
                 print("   ", kept)
             forwarded = []
             print("   ", line)
-        elif token in line and "LMSG" in line:
+        elif token in line and " PUB " in line:
             forwarded.append(line)
+        elif "Smt-Broker=" in line or "gone holding" in line:
+            answers += 1
+            if answers <= 10:
+                print("   ", line)
+            else:
+                pass
         else:
             pass
     for kept in forwarded[-3:]:
         print("   ", kept)
+    print(f"    ({answers} broker answers in all; the first 10 are shown)")
 
 
 def main():
-    subprocess.run(["go", "build", "-o", str(PROBE), "./ssh-cluster/tests/natsprobe"], cwd=REPO, check=True)
+    subprocess.run(["go", "build", "-o", str(PROBE), "./ssh-cluster/tests/brokerprobe"], cwd=REPO, check=True)
     subject = devbox_subject()
     trace = "--trace" in sys.argv
     start_offset = len(HUB_LOG.read_text(errors="replace").splitlines())
@@ -79,7 +99,7 @@ def main():
         set_hub_trace(True)
     else:
         pass
-    url = f"nats://127.0.0.1:{smtnode.CONFIG['nats_port']}"
+    url = f"smt://127.0.0.1:{smtnode.CONFIG['broker_port']}"
     token_file = Path.home() / smtnode.CONFIG["secret_dir"] / "token"
     print(f"probing {subject}", flush=True)
     probe = subprocess.Popen([str(PROBE), "-url", url, "-token-file", str(token_file), "-subject", subject,

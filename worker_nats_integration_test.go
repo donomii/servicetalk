@@ -10,12 +10,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	natsserver "github.com/nats-io/nats-server/v2/server"
 )
 
 // A worker started with --no-listen opens no port: it registers by
-// heartbeat, takes spawns on its NATS subject, and on SIGTERM stops its objects.
+// heartbeat, takes spawns on its broker subject, and on SIGTERM stops its objects.
 func TestIntegrationWorkerWithoutListener(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in -short mode")
@@ -27,21 +25,12 @@ func TestIntegrationWorkerWithoutListener(t *testing.T) {
 		t.Fatalf("os.Executable: %v", err)
 	} else {
 	}
-	natsSrv, err := natsserver.NewServer(&natsserver.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true})
-	if err != nil {
-		t.Fatalf("start NATS: %v", err)
-	} else {
-	}
-	go natsSrv.Start()
-	if !natsSrv.ReadyForConnections(10 * time.Second) {
-		t.Fatal("NATS server did not become ready")
-	} else {
-	}
-	defer natsSrv.Shutdown()
+	brokerSrv := startBrokerTestServerOnPort(t, -1)
+	defer brokerSrv.Shutdown()
 
 	coordPort := freePort(t)
 	coordCmd := exec.Command(bin, "coordinator", "--port", strconv.Itoa(coordPort), "--main", "", "--verbose=false")
-	coordCmd.Env = append(os.Environ(), natsURLVar+"="+natsSrv.ClientURL())
+	coordCmd.Env = append(os.Environ(), brokerURLVar+"="+brokerSrv.ClientURL())
 	coordCmd.Stdout = os.Stderr
 	coordCmd.Stderr = os.Stderr
 	if err := coordCmd.Start(); err != nil {
@@ -55,7 +44,7 @@ func TestIntegrationWorkerWithoutListener(t *testing.T) {
 	waitForPing(t, coordBase+"/ping")
 
 	workerCmd := exec.Command(bin, "worker", "--coordinator", coordBase, "--no-listen", "--verbose=false")
-	workerCmd.Env = append(os.Environ(), natsURLVar+"="+natsSrv.ClientURL())
+	workerCmd.Env = append(os.Environ(), brokerURLVar+"="+brokerSrv.ClientURL())
 	workerCmd.Stdout = os.Stderr
 	workerCmd.Stderr = os.Stderr
 	if err := workerCmd.Start(); err != nil {

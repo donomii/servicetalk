@@ -20,7 +20,7 @@ func scriptTestCommand(t *testing.T, directory string, args ...string) (string, 
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = directory
-	cmd.Env = append(os.Environ(), "SMT_EMBED_NATS=", "SMT_NATS_URL=nats://127.0.0.1:1")
+	cmd.Env = append(os.Environ(), "SMT_EMBED_BROKER=", "SMT_BROKER_URL=smt://127.0.0.1:1")
 	configureScriptProcess(cmd)
 	// Let the script runner cancel and reap its own child group first.
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }

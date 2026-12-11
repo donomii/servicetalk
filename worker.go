@@ -21,7 +21,7 @@ type Worker struct {
 	host           string
 	port           int
 	coordinatorURL string
-	spawnSubject   string // NATS subject this worker takes spawns on; empty when NATS was unavailable at start
+	spawnSubject   string // broker subject this worker takes spawns on; empty when the broker was unavailable at start
 	childrenMu     sync.Mutex
 	children       map[string]*localChild
 }
@@ -36,19 +36,19 @@ func (w *Worker) newHTTPHandler(token string) http.Handler {
 	return wrapHTTPHandler(mux, token)
 }
 
-// runWorker starts a worker.  It takes spawns on its NATS spawn subject and,
+// runWorker starts a worker.  It takes spawns on its broker spawn subject and,
 // when listen is set, also over HTTP.  With listen unset the worker opens no
-// port at all and needs NATS.
+// port at all and needs the broker.
 func runWorker(coordinatorURL, host, bind string, port int, listen bool) {
 	w := &Worker{
 		id:             newUUID(),
 		coordinatorURL: coordinatorURL,
 		children:       make(map[string]*localChild),
 	}
-	if err := w.serveSpawnsOverNATS(); err != nil && listen {
-		logInfo("[worker %s] spawn requests over HTTP only; the NATS spawn subject is unavailable: %v\n", w.id, err)
+	if err := w.serveSpawnsOverBroker(); err != nil && listen {
+		logInfo("[worker %s] spawn requests over HTTP only; the broker spawn subject is unavailable: %v\n", w.id, err)
 	} else if err != nil {
-		fatalf("worker: --no-listen takes spawn requests only over NATS, and NATS is unavailable: %v", err)
+		fatalf("worker: --no-listen takes spawn requests only over the broker, and the broker is unavailable: %v", err)
 	} else {
 	}
 	if listen {
@@ -59,7 +59,7 @@ func runWorker(coordinatorURL, host, bind string, port int, listen bool) {
 		} else {
 		}
 		w.host = host
-		logInfo("[worker %s] no listener; spawn requests on NATS subject %s, object transport %s\n", w.id, w.spawnSubject, natsURLForLog())
+		logInfo("[worker %s] no listener; spawn requests on broker subject %s, object transport %s\n", w.id, w.spawnSubject, brokerURLForLog())
 	}
 
 	go w.stopOnSignal()
@@ -107,7 +107,7 @@ func (w *Worker) listenHTTP(host, bind string, port int) {
 	}()
 	time.Sleep(100 * time.Millisecond)
 
-	logInfo("[worker %s] listening on %s (advertised %s:%d), spawn subject %q, object transport %s\n", w.id, listener.Addr().String(), host, port, w.spawnSubject, natsURLForLog())
+	logInfo("[worker %s] listening on %s (advertised %s:%d), spawn subject %q, object transport %s\n", w.id, listener.Addr().String(), host, port, w.spawnSubject, brokerURLForLog())
 }
 
 func (w *Worker) handleShutdown(rw http.ResponseWriter, r *http.Request) {
@@ -255,7 +255,7 @@ func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
 		return SpawnResponse{}, err
 	}
 
-	return SpawnResponse{ObjectID: id, Subject: natsSubjectForObject(id)}, nil
+	return SpawnResponse{ObjectID: id, Subject: brokerSubjectForObject(id)}, nil
 }
 
 func (w *Worker) shutdownLocalChildren(timeout time.Duration) {
@@ -267,7 +267,7 @@ func (w *Worker) shutdownLocalChildren(timeout time.Duration) {
 	w.children = make(map[string]*localChild)
 	w.childrenMu.Unlock()
 	for _, child := range children {
-		_, _ = sendNATSCall(natsSubjectForObject(child.id), "__shutdown", nil, 2*time.Second)
+		_, _ = sendBrokerCall(brokerSubjectForObject(child.id), "__shutdown", nil, 2*time.Second)
 	}
 	deadline := time.Now().Add(timeout)
 	for _, child := range children {

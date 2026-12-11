@@ -75,8 +75,8 @@ type ObjectServer struct {
 	pending  sync.Map // msgID -> chan ReplyRequest
 
 	mailboxOnce     sync.Once
-	mailbox         chan objectNATSCall
-	controlMailbox  chan objectNATSCall
+	mailbox         chan objectBrokerCall
+	controlMailbox  chan objectBrokerCall
 	activeChainMu   sync.RWMutex
 	activeChainID   string
 	callsReceived   atomic.Uint64
@@ -95,9 +95,9 @@ type ObjectServer struct {
 	evalSerial    sync.Mutex // serialises concurrent eval: calls
 }
 
-type objectNATSCall struct {
+type objectBrokerCall struct {
 	req MessageRequest
-	msg natsResponder
+	msg brokerResponder
 }
 
 func runObject(className, id string, coordinatorURL string, autoInit bool, defFile string, pulseTimeoutSecs int, snapshotFiles ...string) {
@@ -188,13 +188,13 @@ func runObject(className, id string, coordinatorURL string, autoInit bool, defFi
 		}
 	}
 
-	if err := obj.startNATSReceiver(); err != nil {
-		fmt.Fprintf(os.Stderr, "[%s] NATS receiver: %v\n", id, err)
+	if err := obj.startBrokerReceiver(); err != nil {
+		fmt.Fprintf(os.Stderr, "[%s] broker receiver: %v\n", id, err)
 		body, _ := json.Marshal(map[string]string{"objectId": id, "error": err.Error()})
 		rpcClient.Post(coordinatorURL+"/spawn-failed", "application/json", bytes.NewReader(body))
 		os.Exit(1)
 	}
-	obj.registry.Store(id, ObjectEntry{ID: id, Subject: natsSubjectForObject(id), ClassName: obj.classDef.Name})
+	obj.registry.Store(id, ObjectEntry{ID: id, Subject: brokerSubjectForObject(id), ClassName: obj.classDef.Name})
 
 	// Run initialize BEFORE registering so external callers can't reach
 	// the object until its instance vars are set up.  Otherwise a spawn-
@@ -218,7 +218,7 @@ func runObject(className, id string, coordinatorURL string, autoInit bool, defFi
 		go obj.pulseWatchLoop()
 	}
 
-	logInfo("[%s] %s ready on %s\n", id, className, natsSubjectForObject(id))
+	logInfo("[%s] %s ready on %s\n", id, className, brokerSubjectForObject(id))
 
 	select {}
 }
@@ -229,7 +229,7 @@ func (obj *ObjectServer) register() error {
 	req := RegisterRequest{
 		ObjectID:  obj.id,
 		ClassName: obj.classDef.Name,
-		Subject:   natsSubjectForObject(obj.id),
+		Subject:   brokerSubjectForObject(obj.id),
 	}
 	body, _ := json.Marshal(req)
 	deadline := time.Now().Add(spawnTimeout())
@@ -332,7 +332,7 @@ func (obj *ObjectServer) observePulse(sweepID int64) bool {
 }
 
 // handlePulseEndpoint is retained for old debug clients; normal pulse
-// traffic is NATS pulse: dispatch.
+// traffic is broker pulse: dispatch.
 func (obj *ObjectServer) handlePulseEndpoint(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, internalHTTPMaxRequestBytes())
 	var req PulseRequest
@@ -437,7 +437,7 @@ func (obj *ObjectServer) forwardPulse(targetID string, sweepID int64) {
 	if !ok {
 		return
 	}
-	_, _ = sendNATSCall(entry.Subject, "pulse:", []Value{NumVal(float64(sweepID))}, 3*time.Second)
+	_, _ = sendBrokerCall(entry.Subject, "pulse:", []Value{NumVal(float64(sweepID))}, 3*time.Second)
 }
 
 func (obj *ObjectServer) lookupRegistry(id string) (ObjectEntry, bool) {
@@ -1907,7 +1907,7 @@ func (obj *ObjectServer) sendMessage(target Value, method string, args []Value) 
 		return Nil
 	}
 
-	return obj.sendMessageNATS(entry, method, args)
+	return obj.sendMessageBroker(entry, method, args)
 }
 
 func (obj *ObjectServer) sendMessageWithTimeout(target Value, method string, args []Value, timeout time.Duration) Value {
@@ -1918,7 +1918,7 @@ func (obj *ObjectServer) sendMessageWithTimeout(target Value, method string, arg
 	if !ok {
 		return Nil
 	}
-	return obj.sendMessageNATSWithTimeout(entry, method, args, timeout)
+	return obj.sendMessageBrokerWithTimeout(entry, method, args, timeout)
 }
 
 // performArgs recognises the perform: family on primitive receivers
@@ -2009,7 +2009,7 @@ func (obj *ObjectServer) handleCapture(w http.ResponseWriter, r *http.Request) {
 // ---- Legacy synchronous /call endpoint ----
 
 // handleCall executes a method synchronously and returns the result directly.
-// Normal eval traffic uses NATS.
+// Normal eval traffic uses the broker.
 func (obj *ObjectServer) handleCall(w http.ResponseWriter, r *http.Request) {
 	var req CallRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -2077,7 +2077,7 @@ func (obj *ObjectServer) metricsResponse() ObjectMetrics {
 	metrics := ObjectMetrics{
 		ObjectID:        obj.id,
 		ClassName:       "",
-		Subject:         natsSubjectForObject(obj.id),
+		Subject:         brokerSubjectForObject(obj.id),
 		CallsReceived:   obj.callsReceived.Load(),
 		CallsCompleted:  obj.callsCompleted.Load(),
 		MailboxRejected: obj.mailboxRejected.Load(),

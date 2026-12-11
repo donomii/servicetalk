@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nats-io/nats.go"
+	"smt/broker"
 )
 
 func testSourceBundle(text string) *SourceBundle {
@@ -20,18 +20,18 @@ func testSourceBundle(text string) *SourceBundle {
 // A worker with no listener is reached on its spawn subject.  The request
 // names the bundle by digest only, and the coordinator then serves the bundle.
 func TestSpawnOverNATSSendsBundleByDigest(t *testing.T) {
-	withNATSTestServer(t, func() {
-		if err := initNATSTransport(); err != nil {
+	withBrokerTestServer(t, func() {
+		if err := initBrokerTransport(); err != nil {
 			t.Fatal(err)
 		} else {
 		}
 		subject := workerSpawnSubject("w-nats")
 		received := make(chan SpawnRequest, 1)
-		sub, err := natsConn.Subscribe(subject, func(msg *nats.Msg) {
+		sub, err := brokerConn.Subscribe(subject, func(msg *broker.Msg) {
 			var req SpawnRequest
 			json.Unmarshal(msg.Data, &req)
 			received <- req
-			body, _ := json.Marshal(SpawnResponse{ObjectID: "obj-nats", Subject: natsSubjectForObject("obj-nats")})
+			body, _ := json.Marshal(SpawnResponse{ObjectID: "obj-nats", Subject: brokerSubjectForObject("obj-nats")})
 			msg.Respond(body)
 		})
 		if err != nil {
@@ -66,7 +66,7 @@ func TestSpawnOverNATSSendsBundleByDigest(t *testing.T) {
 // A worker whose subscription is gone answers with no responders at once; the
 // coordinator evicts it and places the object elsewhere without waiting.
 func TestSpawnOverNATSNoRespondersEvictsWorker(t *testing.T) {
-	withNATSTestServer(t, func() {
+	withBrokerTestServer(t, func() {
 		c := &Coordinator{workers: map[string]*WorkerEntry{
 			"a-gone": {ID: "a-gone", Host: "remote", SpawnSubject: workerSpawnSubject("a-gone")},
 			"b-live": {ID: "b-live", Host: "127.0.0.1", Port: liveWorker(t, "obj-b")},
@@ -91,13 +91,13 @@ func TestSpawnOverNATSNoRespondersEvictsWorker(t *testing.T) {
 // timeout, not the spawn timeout.
 func TestSpawnOverNATSSilentWorkerFailsOverAtAckTimeout(t *testing.T) {
 	t.Setenv(workerAckTimeoutVar, "300")
-	withNATSTestServer(t, func() {
-		if err := initNATSTransport(); err != nil {
+	withBrokerTestServer(t, func() {
+		if err := initBrokerTransport(); err != nil {
 			t.Fatal(err)
 		} else {
 		}
 		subject := workerSpawnSubject("a-silent")
-		sub, err := natsConn.Subscribe(subject, func(*nats.Msg) {})
+		sub, err := brokerConn.Subscribe(subject, func(*broker.Msg) {})
 		if err != nil {
 			t.Fatal(err)
 		} else {
@@ -122,15 +122,15 @@ func TestSpawnOverNATSSilentWorkerFailsOverAtAckTimeout(t *testing.T) {
 
 // A worker that acknowledges and then answers delivers its result.
 func TestSpawnOverNATSAcknowledgedResult(t *testing.T) {
-	withNATSTestServer(t, func() {
-		if err := initNATSTransport(); err != nil {
+	withBrokerTestServer(t, func() {
+		if err := initBrokerTransport(); err != nil {
 			t.Fatal(err)
 		} else {
 		}
 		w := &Worker{id: "w-ack", children: map[string]*localChild{}}
 		subject := workerSpawnSubject(w.id)
-		sub, err := natsConn.Subscribe(subject, func(msg *nats.Msg) {
-			msg.RespondMsg(&nats.Msg{Subject: msg.Reply, Header: nats.Header{spawnAckHeader: []string{"accepted"}}})
+		sub, err := brokerConn.Subscribe(subject, func(msg *broker.Msg) {
+			msg.RespondMsg(&broker.Msg{Header: broker.Header{spawnAckHeader: []string{"accepted"}}})
 			time.Sleep(200 * time.Millisecond)
 			body, _ := json.Marshal(SpawnResponse{ObjectID: "obj-ack"})
 			msg.Respond(body)
@@ -141,7 +141,7 @@ func TestSpawnOverNATSAcknowledgedResult(t *testing.T) {
 			defer sub.Unsubscribe()
 		}
 		c := &Coordinator{}
-		resp, err := c.spawnOverNATS(&WorkerEntry{ID: w.id, SpawnSubject: subject}, SpawnRequest{ClassName: "Counter"})
+		resp, err := c.spawnOverBroker(&WorkerEntry{ID: w.id, SpawnSubject: subject}, SpawnRequest{ClassName: "Counter"})
 		if err != nil || resp.ObjectID != "obj-ack" {
 			t.Fatalf("spawn = %+v, %v; want obj-ack after the acknowledgement", resp, err)
 		} else {
@@ -150,11 +150,11 @@ func TestSpawnOverNATSAcknowledgedResult(t *testing.T) {
 }
 
 func TestSpawnOverNATSRejectsOversizedRequest(t *testing.T) {
-	t.Setenv(natsMaxCallBytesVar, "64")
+	t.Setenv(brokerMaxCallBytesVar, "64")
 	c := &Coordinator{}
-	_, err := c.spawnOverNATS(&WorkerEntry{ID: "w", SpawnSubject: "smt.test.worker.w.spawn"}, SpawnRequest{ClassName: strings.Repeat("X", 200)})
-	if !errors.Is(err, errSpawnTooLargeForNATS) || errors.Is(err, errWorkerUnreachable) {
-		t.Fatalf("oversized spawn error = %v, want errSpawnTooLargeForNATS and not errWorkerUnreachable", err)
+	_, err := c.spawnOverBroker(&WorkerEntry{ID: "w", SpawnSubject: "smt.test.worker.w.spawn"}, SpawnRequest{ClassName: strings.Repeat("X", 200)})
+	if !errors.Is(err, errSpawnTooLargeForBroker) || errors.Is(err, errWorkerUnreachable) {
+		t.Fatalf("oversized spawn error = %v, want errSpawnTooLargeForBroker and not errWorkerUnreachable", err)
 	} else {
 	}
 }

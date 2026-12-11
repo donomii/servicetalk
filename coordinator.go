@@ -215,19 +215,19 @@ func runCoordinator(bind string, port int, mainClass string, mode string, evalEx
 	}()
 	time.Sleep(100 * time.Millisecond)
 
-	if err := c.startNATSReceiver(); err != nil {
-		fmt.Fprintf(os.Stderr, "[coordinator] NATS receiver: %v\n", err)
+	if err := c.startBrokerReceiver(); err != nil {
+		fmt.Fprintf(os.Stderr, "[coordinator] broker receiver: %v\n", err)
 		os.Exit(1)
 	}
 
-	logInfo("[coordinator] listening on %s, object transport %s\n", listener.Addr().String(), natsURLForLog())
+	logInfo("[coordinator] listening on %s, object transport %s\n", listener.Addr().String(), brokerURLForLog())
 
 	// Register coordinator itself as a Smalltalk object with a fixed ID.
 	// Objects can send messages to it using the symbol 'coordinator'.
 	c.mu.Lock()
 	c.registry[coordinatorID] = &ObjectEntry{
 		ID:        coordinatorID,
-		Subject:   natsSubjectForObject(coordinatorID),
+		Subject:   brokerSubjectForObject(coordinatorID),
 		ClassName: BuiltinClassCoordinator,
 		LastSeen:  time.Now(), // diagnostic — registration time, not heartbeat-driven
 	}
@@ -305,7 +305,7 @@ func (c *Coordinator) evalOnWorkspaceMethod(expr, method string) (string, error)
 }
 
 func (c *Coordinator) callObject(entry *ObjectEntry, method string, args []Value, timeout time.Duration) (Value, error) {
-	reply, err := sendNATSCall(entry.Subject, method, args, timeout)
+	reply, err := sendBrokerCall(entry.Subject, method, args, timeout)
 	if err != nil {
 		return Nil, err
 	}
@@ -634,7 +634,7 @@ func (c *Coordinator) runShellPlain(shellRef ObjectEntry) {
 // `shellContext` to the Shell objid.  workspace.eval: reads this and
 // runs every line with selfOverride set to the Shell.
 func setWorkspaceShellContext(ws ObjectEntry, shellObjID string) error {
-	reply, err := sendNATSCall(ws.Subject, "setVar:to:", []Value{StrVal("shellContext"), ObjVal(shellObjID)}, 30*time.Second)
+	reply, err := sendBrokerCall(ws.Subject, "setVar:to:", []Value{StrVal("shellContext"), ObjVal(shellObjID)}, 30*time.Second)
 	if err != nil {
 		return err
 	}
@@ -795,7 +795,7 @@ func longestCommonPrefix(ss []string) string {
 // add a history entry per prompt — noisy and wrong (the user didn't
 // type `pwd`).
 func shellCwdHint(shell ObjectEntry) string {
-	reply, err := sendNATSCall(shell.Subject, "getVar:", []Value{StrVal("cwd")}, 3*time.Second)
+	reply, err := sendBrokerCall(shell.Subject, "getVar:", []Value{StrVal("cwd")}, 3*time.Second)
 	if err != nil {
 		return "?"
 	}
@@ -822,7 +822,7 @@ func (c *Coordinator) shutdownLocalChildren(timeout time.Duration) {
 	c.children = make(map[string]*localChild)
 	c.childrenMu.Unlock()
 	for _, child := range children {
-		_, _ = sendNATSCall(natsSubjectForObject(child.id), "__shutdown", nil, 2*time.Second)
+		_, _ = sendBrokerCall(brokerSubjectForObject(child.id), "__shutdown", nil, 2*time.Second)
 	}
 	deadline := time.Now().Add(timeout)
 	for _, child := range children {
@@ -1158,7 +1158,7 @@ func (c *Coordinator) spawnLocalRequest(req SpawnRequest) (SpawnResponse, error)
 		if err != nil {
 			return SpawnResponse{}, err
 		}
-		return SpawnResponse{ObjectID: id, Subject: natsSubjectForObject(id)}, nil
+		return SpawnResponse{ObjectID: id, Subject: brokerSubjectForObject(id)}, nil
 	case <-time.After(spawnTimeout()):
 		return SpawnResponse{}, fmt.Errorf("timeout waiting %s for %s object %s to register", spawnTimeout(), className, id)
 	}
@@ -1208,8 +1208,8 @@ func (c *Coordinator) spawnOnWorker(worker *WorkerEntry, req SpawnRequest) (Spaw
 		if err != nil { return SpawnResponse{}, fmt.Errorf("class source bundle: %w", err) } else { req.SourceBundle = bundle }
 	} else {}
 	if worker.SpawnSubject != "" {
-		resp, err := c.spawnOverNATS(worker, req)
-		if errors.Is(err, errSpawnTooLargeForNATS) && worker.Port > 0 {
+		resp, err := c.spawnOverBroker(worker, req)
+		if errors.Is(err, errSpawnTooLargeForBroker) && worker.Port > 0 {
 			logInfo("[coordinator] %v; sending it to worker %s over HTTP instead\n", err, worker.ID)
 		} else {
 			return resp, err
@@ -1345,7 +1345,7 @@ func (c *Coordinator) loadRegistry() {
 		wg.Add(1)
 		go func(e ObjectEntry) {
 			defer wg.Done()
-			if _, err := sendNATSCall(e.Subject, "class", nil, 2*time.Second); err != nil {
+			if _, err := sendBrokerCall(e.Subject, "class", nil, 2*time.Second); err != nil {
 				return
 			}
 			live <- e
@@ -1412,7 +1412,7 @@ func (c *Coordinator) pulseRoot(id string, sweepID int64) {
 		c.removeRoot(id) // root has died; stop trying to wake it
 		return
 	}
-	_, err := sendNATSCall(entry.Subject, "pulse:", []Value{NumVal(float64(sweepID))}, 3*time.Second)
+	_, err := sendBrokerCall(entry.Subject, "pulse:", []Value{NumVal(float64(sweepID))}, 3*time.Second)
 	c.recordPulseLatency(start, err)
 }
 
@@ -1474,7 +1474,7 @@ func (c *Coordinator) stalePruneOne(id string) {
 		return // already gone (deregistered between snapshot and now)
 	}
 
-	if _, err := sendNATSCall(entry.Subject, "class", nil, 3*time.Second); err == nil {
+	if _, err := sendBrokerCall(entry.Subject, "class", nil, 3*time.Second); err == nil {
 		c.clearStaleFailure(id)
 		return // alive
 	}
@@ -1573,7 +1573,7 @@ func (c *Coordinator) handleEval(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSelfInspect serves GET /inspect on the coordinator's own HTTP server.
-// A query id inspects another object through its NATS mailbox.
+// A query id inspects another object through its broker mailbox.
 func (c *Coordinator) handleSelfInspect(w http.ResponseWriter, r *http.Request) {
 	if id := r.URL.Query().Get("id"); id != "" && id != coordinatorID {
 		c.writeObjectInspect(w, id)
@@ -1716,7 +1716,7 @@ func (c *Coordinator) sendObjectID(id string, method string, args []Value, timeo
 	if !ok {
 		return ReplyRequest{}, fmt.Errorf("object %s not found", id)
 	}
-	return sendNATSCall(entry.Subject, method, args, timeout)
+	return sendBrokerCall(entry.Subject, method, args, timeout)
 }
 
 // handleUI serves the web REPL interface.
@@ -1960,7 +1960,7 @@ func (c *Coordinator) coordBuildArray(pred func(*ObjectEntry) bool) Value {
 		return Nil
 	}
 	for _, id := range ids {
-		_, _ = sendNATSCall(arrResp.Subject, "add:", []Value{ObjVal(id)}, 30*time.Second)
+		_, _ = sendBrokerCall(arrResp.Subject, "add:", []Value{ObjVal(id)}, 30*time.Second)
 	}
 	return ObjVal(arrResp.ObjectID)
 }

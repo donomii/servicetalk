@@ -113,7 +113,7 @@ func (obj *ObjectServer) serviceRPC(target,selector string,args []Value,timeout 
  entry,ok:=obj.lookupRegistry(target)
  if !ok { return Nil,false,fmt.Errorf("Service target %s is not registered for %s",target,selector) } else {}
  chain:=newUUID();finish:=obj.trackCall(newUUID(),chain,selector,target,"waiting");defer finish()
- reply,err:=sendNATSCallFrom(entry.Subject,selector,args,timeout,chain,obj.id)
+ reply,err:=sendBrokerCallFrom(entry.Subject,selector,args,timeout,chain,obj.id)
  if err!=nil { return Nil,true,fmt.Errorf("%s on %s: %w; reply deadline %s elapsed or transport unavailable, call was not retried",selector,target,err,timeout) } else if reply.Signaled { return Nil,false,fmt.Errorf("%s",reply.SignalMsg) } else { return reply.Result,false,nil }
 }
 
