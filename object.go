@@ -213,6 +213,7 @@ func runObject(className, id string, coordinatorURL string, autoInit bool, defFi
 		rpcClient.Post(coordinatorURL+"/spawn-failed", "application/json", bytes.NewReader(body))
 		os.Exit(1)
 	}
+	signalWorkerReady(id)
 
 	if obj.pulseTimeout > 0 {
 		go obj.pulseWatchLoop()
@@ -230,6 +231,11 @@ func (obj *ObjectServer) register() error {
 		ObjectID:  obj.id,
 		ClassName: obj.classDef.Name,
 		Subject:   brokerSubjectForObject(obj.id),
+	}
+	if err := registerOverBroker(req); err == nil {
+		return nil
+	} else {
+		logInfo("[%s] register over the broker: %v; registering over HTTP\n", obj.id, err)
 	}
 	body, _ := json.Marshal(req)
 	deadline := time.Now().Add(spawnTimeout())

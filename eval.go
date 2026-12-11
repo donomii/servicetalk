@@ -614,22 +614,11 @@ func (ctx *EvalCtx) evalBlock(node *Node) Value {
 		SelfOverride: ctx.selfOverride,
 	}
 
-	reqBody, _ := json.Marshal(generationSpawnRequest(SpawnRequest{ClassName: BuiltinClassBlock, BlockDef: bd, PreferWorker: spawningWorkerID()}))
-	resp, err := rpcClient.Post(ctx.obj.coordinatorURL+"/spawn", "application/json", bytes.NewReader(reqBody))
+	spawnResp, err := spawnBlock(ctx.obj.coordinatorURL, generationSpawnRequest(SpawnRequest{ClassName: BuiltinClassBlock, BlockDef: bd, PreferWorker: spawningWorkerID()}))
 	if err != nil {
 		ctx.obj.transcriptf("block: spawn failed: %v", err)
 		return Nil
-	}
-	defer resp.Body.Close()
-
-	var spawnResp SpawnResponse
-	if err := json.NewDecoder(resp.Body).Decode(&spawnResp); err != nil {
-		ctx.obj.transcriptf("block: spawn response decode error: %v", err)
-		return Nil
-	}
-	if spawnResp.Error != "" {
-		ctx.obj.transcriptf("block: spawn error: %s", spawnResp.Error)
-		return Nil
+	} else {
 	}
 
 	ctx.obj.registry.Store(spawnResp.ObjectID, ObjectEntry{

@@ -286,6 +286,18 @@ request larger than the broker call limit fails with a message naming the limit,
 or goes over HTTP when the worker also listens. A worker that cannot reach
 the broker at start takes spawns over HTTP only and advertises no subject.
 
+Spawns that stay on the worker. An object started by a worker
+(`SMT_WORKER_ID`) sends its block spawns straight to that worker's spawn
+subject, with the source bundle by digest, and goes to the coordinator's
+`POST /spawn` only when the worker cannot be reached. Every object registers
+first on `smt.<cluster>.coordinator.register` (a reply with no data means
+registered, otherwise the data is the error) and falls back to
+`POST /register`. An object started by a worker then publishes its id on
+`smt.<cluster>.worker.<workerId>.ready`, and the worker answers the spawn on
+that signal; it also polls `GET /registry?id=` (once a second with the
+broker, every 100 ms without) and fails the spawn as soon as the new process
+exits. A spawn still returns only after the object has registered.
+
 Workers without a port. `smt worker --no-listen` opens no listener: it takes
 spawns only over the broker (and refuses to start without it), registers and
 heartbeats with port 0, and is stopped by SIGTERM or interrupt, which shut its

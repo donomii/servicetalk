@@ -219,6 +219,11 @@ func runCoordinator(bind string, port int, mainClass string, mode string, evalEx
 		fmt.Fprintf(os.Stderr, "[coordinator] broker receiver: %v\n", err)
 		os.Exit(1)
 	}
+	if err := c.serveRegistrationsOverBroker(); err != nil {
+		fmt.Fprintf(os.Stderr, "[coordinator] register subject: %v\n", err)
+		os.Exit(1)
+	} else {
+	}
 
 	logInfo("[coordinator] listening on %s, object transport %s\n", listener.Addr().String(), brokerURLForLog())
 
@@ -846,6 +851,13 @@ func (c *Coordinator) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	c.register(req)
+	w.WriteHeader(http.StatusOK)
+}
+
+// register adds an object to the registry and wakes a coordinator spawn
+// waiting for it.  Objects register over HTTP or over the broker.
+func (c *Coordinator) register(req RegisterRequest) {
 	entry := &ObjectEntry{
 		ID:        req.ObjectID,
 		Subject:   req.Subject,
@@ -868,7 +880,6 @@ func (c *Coordinator) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logInfo("[coordinator] registered %s (%s) at %s\n", req.ObjectID, req.ClassName, req.Subject)
-	w.WriteHeader(http.StatusOK)
 }
 
 func (c *Coordinator) handleSpawnFailed(w http.ResponseWriter, r *http.Request) {

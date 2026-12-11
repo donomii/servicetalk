@@ -22,14 +22,21 @@
   devbox worker killed without warning, 4 of 4 spawns go to the Mac with no
   errors, the worker's object keeps running and answering, and a restarted
   worker registers and receives 6 of 6 spawns.
+- Blocks are spawned by their owner's worker directly, new processes register
+  over the broker, and a worker learns that its new process is ready from the
+  process itself (see "Spawns that stay on the worker's machine"). Calls to a
+  devbox object went from 1.88 s to 0.58 s and calls to a Mac object from
+  220 ms to 21 ms; spawns went from 663 ms to 385 ms (devbox) and from 111 ms
+  to 12 ms (Mac).
 - A spawn sent just after the devbox worker died (`tests/dead_worker_spawn.py`)
-  takes 0.11 s, 4 of 4, and lands on the Mac. Under NATS it took 0.12 s or
+  takes 0.02 s, 4 of 4, and lands on the Mac (0.11 s before the change above). Under NATS it took 0.12 s or
   5.1 s (the acknowledgement timeout), depending on whether NATS answered "no
   responders"; before the acknowledgement it took 80 s, the whole spawn
   timeout.
 - Calls to a devbox object took 2.9–3.2 s, then 2.1 s after the Nagle fix
-  (NATS), and take 1.85–1.90 s on the broker; devbox spawns took 965 ms, then
-  726 ms, and take 649–663 ms. An HTTP request from the devbox to the
+  (NATS), then 1.85–1.90 s on the broker, and take 0.58 s with direct block
+  spawns; devbox spawns took 965 ms, then 726 ms, then 649–663 ms, and take
+  385 ms. An HTTP request from the devbox to the
   coordinator took 395 ms and now takes 205 ms. The Nagle fix is explained in
   "Where a devbox call's time goes"; why the broker is faster than NATS here
   has not been measured.
@@ -85,13 +92,13 @@ covers a worker that is connected but stuck.
 The network round trip between the Mac and the devbox is about 180–195 ms (a
 request to the devbox worker and its acknowledgement).
 
-| Measured from the coordinator's HTTP API, median of 5 objects | Mac object, `smt broker` | devbox object, NATS, `ssh -N` | devbox object, NATS, `ssh -tt` | devbox object, `smt broker`, `ssh -tt` |
+| Measured from the coordinator's HTTP API, median of 5 objects | NATS, `ssh -N` | NATS, `ssh -tt` | `smt broker` | `smt broker`, direct block spawns |
 | --- | --- | --- | --- | --- |
-| Spawn | 111 ms | 965 ms | 726 ms | 663 ms |
-| Call 1 (`os`) | 219 ms | 3,249 ms | 2,189 ms | 1,903 ms |
-| Calls 2, 3, 4 (`os`) | 222–223 ms | 2,902–3,006 ms | 2,093–2,112 ms | 1,872–1,884 ms |
-
-The Mac numbers under NATS were 111 ms and 219–223 ms, the same.
+| devbox spawn | 965 ms | 726 ms | 663 ms | 385 ms |
+| devbox call 1 (`os`) | 3,249 ms | 2,189 ms | 1,903 ms | 578 ms |
+| devbox calls 2, 3, 4 (`os`) | 2,902–3,006 ms | 2,093–2,112 ms | 1,872–1,884 ms | 578–585 ms |
+| Mac spawn | 111 ms | 111 ms | 111 ms | 12 ms |
+| Mac calls 1–4 (`os`) | 219–223 ms | 219–223 ms | 219–223 ms | 21 ms |
 
 The slow call is not a first-call cost: every call is slow.
 
@@ -114,7 +121,46 @@ registered, and only then is `value` sent to the block. One call is two
 spawns. On the Mac each spawn takes about 110 ms, which is the whole 220 ms
 call.
 
-Mac broker trace of one devbox call on `smt broker` (1,875 ms in all):
+### Spawns that stay on the worker's machine
+
+Before this change each block spawn from a devbox object went object →
+coordinator (Mac) → devbox worker → coordinator → object, and the worker
+learned the new process had registered by polling `GET /registry?id=` every
+100 ms, over a new HTTP connection through the tunnel for the registration
+and the polls. On the Mac the same poll sleep was most of a 110 ms spawn.
+Now:
+
+- An object on a worker sends a block spawn to its own worker's spawn
+  subject (`spawnOnOwnWorker`, `spawn_direct.go`), naming the source bundle
+  by digest; the worker has it cached from the parent. If the worker cannot
+  be reached (no responders, responder gone, no acknowledgement), the spawn
+  goes to the coordinator as before.
+- A new process registers on `smt.<cluster>.coordinator.register` over the
+  broker connection it already holds, and falls back to `POST /register`.
+- It then publishes its id on `smt.<cluster>.worker.<id>.ready`; the worker
+  answers the spawn on that signal. The registry poll stays as a fallback,
+  once a second when the worker has the broker. A process that exits before
+  it is ready fails the spawn at once with its exit status; before, the
+  worker polled until the 75 s spawn timeout.
+
+Spawn semantics are unchanged: a spawn returns once the object has
+registered with the coordinator. The coordinator's spawn counters no longer
+count block spawns made directly by a worker.
+
+Mac broker trace of one devbox call after this change (780 ms; untraced
+calls take 578 ms):
+
+| ms | Step |
+| --- | --- |
+| 0 → 302 | Call crosses to the devbox; the object asks its worker for the first block (on the devbox); the block process starts and its registration arrives at the coordinator. |
+| 302 → 591 | Registration answer returns; the block runs; the second block's registration arrives. |
+| 591 → 780 | Registration answer returns; the object's answer returns. |
+
+What is left on the link is the call itself and one registration round trip
+per block.
+
+Mac broker trace of one devbox call on `smt broker` before this change
+(1,875 ms in all):
 
 | ms | Step |
 | --- | --- |
@@ -261,22 +307,21 @@ line. `brokerprobe/` is the Go request loop `dead_worker_probe.py` uses.
 - `TestRunnableExamplesCatalogAndIsolation` fails on the devbox because it has
   no Go toolchain on `PATH`; the cross-compiled test binary runs examples that
   call `go`. The examples now report the exit code and output.
-- What is left of a 1.9 s devbox call, largest first:
-  - Two block processes are spawned per `os` call, though only one block
-    runs: 1.31 s of the 1.88 s on the devbox, and the whole 220 ms on the
-    Mac. Inlining literal blocks given to `ifTrue:ifFalse:`, `and:`, `or:`
-    and `whileTrue:` would remove those spawns, but it ends the rule that
-    every block is its own object, so it is not done.
-  - Each devbox spawn waits for the new process to register over a new
-    HTTP connection through the tunnel, and for the worker's next registry
-    poll across the tunnel to see it. A local ready signal from the process
-    to its worker, with the registration carried in the spawn reply, would
-    remove those trips; the saving is estimated, not measured, at 0.3–0.4 s
-    per devbox spawn.
-  - Objects still send the full 0.11 MB source bundle with each spawn
-    request to the coordinator (about 0.1 s here in the first step of the
-    trace); sending the digest, as the coordinator now does to workers,
-    would remove it.
+- What is left of a 0.58 s devbox call: the call's own round trip and one
+  registration round trip for each of the two blocks. Two block processes
+  are spawned per `os` call, though only one block runs. Two ways to go
+  further, neither done:
+  - Answer a block spawn before the coordinator confirms the registration
+    (the block still registers, a moment later). That would take the call
+    to about one round trip, but the registry would briefly lack objects
+    that are already in use, and an object that cannot register (link down)
+    would run unregistered instead of failing its spawn.
+  - Inline literal blocks given to `ifTrue:ifFalse:`, `and:`, `or:` and
+    `whileTrue:`. That ends the rule that every block is its own object.
+- During a link outage a devbox object that creates a block now waits for
+  the link (its block's registration retries until the 75 s spawn timeout)
+  instead of failing the spawn at once, as it did when the spawn itself
+  needed the coordinator. Not yet measured.
 - Workers still heartbeat and fetch bundles over the coordinator's HTTP, and
   objects register there, so a worker needs outbound access to the
   coordinator's HTTP as well as the broker. Moving heartbeats and

@@ -195,6 +195,10 @@ func (w *Worker) serveSpawnsOverBroker() error {
 		return err
 	} else {
 	}
+	if err := w.serveReadySignals(); err != nil {
+		return err
+	} else {
+	}
 	subject := workerSpawnSubject(w.id)
 	if _, err := brokerConn.Subscribe(subject, func(msg *broker.Msg) { go w.answerBrokerSpawn(msg) }); err != nil {
 		return fmt.Errorf("subscribe worker spawn subject %s: %w", subject, err)

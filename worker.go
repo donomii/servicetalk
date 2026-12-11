@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ type Worker struct {
 	spawnSubject   string // broker subject this worker takes spawns on; empty when the broker was unavailable at start
 	childrenMu     sync.Mutex
 	children       map[string]*localChild
+	ready          sync.Map // object id -> chan struct{}, for spawns waiting on the new process's ready signal
 }
 
 func (w *Worker) newHTTPHandler(token string) http.Handler {
@@ -226,6 +228,9 @@ func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
 		defer os.Remove(file)
 		cmd.Args = append(cmd.Args, "--snapshot", file)
 	} else {}
+	ready := make(chan struct{}, 1)
+	w.ready.Store(id, ready)
+	defer w.ready.Delete(id)
 	cmd.Env = append(spawnSourceEnvironment(req.SourceBundle, paths), "SMT_WORKER_ID="+w.id)
 	// Own process group: a hangup or Ctrl-C aimed at the worker's terminal,
 	// screen or ssh session must not take its objects with it.  Objects live
@@ -250,8 +255,7 @@ func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
 		child.done <- err
 	}()
 
-	// Wait for the object to appear in the coordinator registry
-	if err := w.waitForRegistration(id, spawnTimeout()); err != nil {
+	if err := w.waitForRegistration(id, ready, child.done, spawnTimeout()); err != nil {
 		return SpawnResponse{}, err
 	}
 
@@ -283,25 +287,58 @@ func (w *Worker) shutdownLocalChildren(timeout time.Duration) {
 	}
 }
 
-// waitForRegistration polls the coordinator registry until the object appears.
-func (w *Worker) waitForRegistration(objectID string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		resp, err := rpcClient.Get(w.coordinatorURL + "/registry?id=" + url.QueryEscape(objectID))
-		if err != nil {
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		var hb HeartbeatResponse
-		json.NewDecoder(resp.Body).Decode(&hb)
-		resp.Body.Close()
-
-		for _, entry := range hb.Registry {
-			if entry.ID == objectID {
-				return nil
-			}
-		}
-		time.Sleep(100 * time.Millisecond)
+// waitForRegistration waits until the new process says it has registered, or
+// the coordinator's registry shows it, or the process exits.  The registry
+// poll is the fallback for a process whose ready signal cannot arrive (no
+// broker); with the broker it runs once a second instead of every 100 ms.
+func (w *Worker) waitForRegistration(objectID string, ready <-chan struct{}, exited <-chan error, timeout time.Duration) error {
+	interval := 100 * time.Millisecond
+	if w.spawnSubject != "" {
+		interval = time.Second
+	} else {
 	}
-	return fmt.Errorf("timeout waiting for %s to register with coordinator", objectID)
+	poll := time.NewTicker(interval)
+	defer poll.Stop()
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-ready:
+			return nil
+		case err := <-exited:
+			if err == nil {
+				err = errors.New("exit status 0")
+			} else {
+			}
+			return fmt.Errorf("object %s exited before it registered with the coordinator: %v", objectID, err)
+		case <-poll.C:
+			if w.registered(objectID) {
+				return nil
+			} else {
+			}
+		case <-deadline.C:
+			return fmt.Errorf("timeout waiting %s for %s to register with coordinator", timeout, objectID)
+		}
+	}
+}
+
+func (w *Worker) registered(objectID string) bool {
+	resp, err := rpcClient.Get(w.coordinatorURL + "/registry?id=" + url.QueryEscape(objectID))
+	if err != nil {
+		return false
+	} else {
+	}
+	defer resp.Body.Close()
+	var hb HeartbeatResponse
+	if err := json.NewDecoder(resp.Body).Decode(&hb); err != nil {
+		return false
+	} else {
+	}
+	for _, entry := range hb.Registry {
+		if entry.ID == objectID {
+			return true
+		} else {
+		}
+	}
+	return false
 }
