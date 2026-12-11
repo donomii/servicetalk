@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -20,6 +21,7 @@ type Worker struct {
 	host           string
 	port           int
 	coordinatorURL string
+	spawnSubject   string // NATS subject this worker takes spawns on; empty when NATS was unavailable at start
 	childrenMu     sync.Mutex
 	children       map[string]*localChild
 }
@@ -34,14 +36,47 @@ func (w *Worker) newHTTPHandler(token string) http.Handler {
 	return wrapHTTPHandler(mux, token)
 }
 
-func runWorker(coordinatorURL, host, bind string, port int) {
+// runWorker starts a worker.  It takes spawns on its NATS spawn subject and,
+// when listen is set, also over HTTP.  With listen unset the worker opens no
+// port at all and needs NATS.
+func runWorker(coordinatorURL, host, bind string, port int, listen bool) {
+	w := &Worker{
+		id:             newUUID(),
+		coordinatorURL: coordinatorURL,
+		children:       make(map[string]*localChild),
+	}
+	if err := w.serveSpawnsOverNATS(); err != nil && listen {
+		logInfo("[worker %s] spawn requests over HTTP only; the NATS spawn subject is unavailable: %v\n", w.id, err)
+	} else if err != nil {
+		fatalf("worker: --no-listen takes spawn requests only over NATS, and NATS is unavailable: %v", err)
+	} else {
+	}
+	if listen {
+		w.listenHTTP(host, bind, port)
+	} else {
+		if host == "" {
+			host = localHostname()
+		} else {
+		}
+		w.host = host
+		logInfo("[worker %s] no listener; spawn requests on NATS subject %s, object transport %s\n", w.id, w.spawnSubject, natsURLForLog())
+	}
+
+	go w.stopOnSignal()
+	w.sendHeartbeat() // immediate, so the coordinator can route to us without waiting a tick
+	go w.heartbeatLoop()
+
+	select {} // block forever
+}
+
+// listenHTTP serves /spawn, /shutdown and /ping and sets the advertised host and port.
+func (w *Worker) listenHTTP(host, bind string, port int) {
 	bindHost, address := resolveListenAddr(bind, port)
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		fatalf("worker: listen on %s: %v", address, err)
 	}
 	port = listener.Addr().(*net.TCPAddr).Port
-	defer listener.Close()
 
 	if host == "" {
 		if isLoopbackHost(bindHost) {
@@ -54,13 +89,8 @@ func runWorker(coordinatorURL, host, bind string, port int) {
 	token := authToken()
 	warnIfUnauthenticatedNonLoopback("worker", bindHost, token)
 
-	w := &Worker{
-		id:             newUUID(),
-		host:           host,
-		port:           port,
-		coordinatorURL: coordinatorURL,
-		children:       make(map[string]*localChild),
-	}
+	w.host = host
+	w.port = port
 
 	server := &http.Server{
 		Addr:              listener.Addr().String(),
@@ -77,12 +107,7 @@ func runWorker(coordinatorURL, host, bind string, port int) {
 	}()
 	time.Sleep(100 * time.Millisecond)
 
-	logInfo("[worker %s] listening on %s (advertised %s:%d), object transport %s\n", w.id, listener.Addr().String(), host, port, natsURL())
-
-	w.sendHeartbeat() // immediate, so the coordinator can route to us without waiting a tick
-	go w.heartbeatLoop()
-
-	select {} // block forever
+	logInfo("[worker %s] listening on %s (advertised %s:%d), spawn subject %q, object transport %s\n", w.id, listener.Addr().String(), host, port, w.spawnSubject, natsURLForLog())
 }
 
 func (w *Worker) handleShutdown(rw http.ResponseWriter, r *http.Request) {
@@ -109,7 +134,7 @@ func (w *Worker) handleShutdown(rw http.ResponseWriter, r *http.Request) {
 // registers us, later beats keep us live, and any beat after a coordinator
 // restart re-creates our entry.
 func (w *Worker) sendHeartbeat() {
-	req := WorkerHeartbeatRequest{WorkerID: w.id, Host: w.host, Port: w.port}
+	req := WorkerHeartbeatRequest{WorkerID: w.id, Host: w.host, Port: w.port, SpawnSubject: w.spawnSubject}
 	body, _ := json.Marshal(req)
 	resp, err := rpcClient.Post(w.coordinatorURL+"/worker-heartbeat", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -202,6 +227,10 @@ func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
 		cmd.Args = append(cmd.Args, "--snapshot", file)
 	} else {}
 	cmd.Env = append(spawnSourceEnvironment(req.SourceBundle, paths), "SMT_WORKER_ID="+w.id)
+	// Own process group: a hangup or Ctrl-C aimed at the worker's terminal,
+	// screen or ssh session must not take its objects with it.  Objects live
+	// while the coordinator pulses them; /shutdown still stops them on purpose.
+	configureJobGroup(cmd)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -258,7 +287,7 @@ func (w *Worker) shutdownLocalChildren(timeout time.Duration) {
 func (w *Worker) waitForRegistration(objectID string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		resp, err := rpcClient.Get(w.coordinatorURL + "/registry")
+		resp, err := rpcClient.Get(w.coordinatorURL + "/registry?id=" + url.QueryEscape(objectID))
 		if err != nil {
 			time.Sleep(100 * time.Millisecond)
 			continue

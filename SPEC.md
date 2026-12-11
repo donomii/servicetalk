@@ -207,6 +207,97 @@ death alone does not imply object death. Broker-outage tests verify failure
 reporting and reconnection with the same object state. C integration tests
 verify signal propagation and explicit pulse forwarding to a C-held reference.
 
+## Workers across a slow or broken link
+
+These rules came from running one cluster across a Mac and a Linux host joined
+only by SSH port forwards (see `ssh-cluster/NOTES.md`).
+
+Spawn routing. The coordinator reserves the least-loaded untried worker, or the
+request's `preferWorker` when that worker is registered and untried. When the
+worker cannot be reached — the connection fails or is reset before a response
+arrives — the coordinator evicts it from routing at once, logs the eviction and
+tries the next untried worker; with none left it spawns on its own host. A
+worker that answers with an error is not retried and its error is returned. An
+evicted worker rejoins with its next heartbeat. A reset after the worker
+received the request can, rarely, start an object nobody references; pulse GC
+ends it after the pulse timeout.
+
+Block placement. SpawnRequest has optional `preferWorker` (a worker ID). A
+block spawn sets it to `SMT_WORKER_ID` of the object creating the block, so a
+block runs on its lexical owner's worker. Blocks read and write their owner's
+fields by message, so a block placed on another host pays the link's round
+trip for every access. Coordinator-hosted processes send no preference.
+Constructor spawns (`Foo new`) keep ordinary least-loaded placement.
+
+Worker spawn wait. After starting a child the worker polls
+`GET /registry?id=<objectId>`. With `id` the coordinator returns only that entry
+(or none); without `id` it returns the whole registry as before. A new worker
+against an older coordinator receives the whole registry and still finds the
+entry.
+
+Worker children run in their own process group (`configureJobGroup`). A hangup
+or interrupt aimed at the worker's terminal, `screen` or SSH session therefore
+does not end its objects; they live while the coordinator pulses them. The
+worker's `/shutdown` still stops them deliberately.
+
+Logged broker addresses. Log lines and connection errors show `SMT_NATS_URL`
+through `natsURLForLog`: each comma-separated server has any user, password or
+token replaced by `REDACTED`. The real URL is used only to connect.
+
+Foreign binaries built for another platform. A foreign class is up to date only
+when its binary is newer than its sources and its executable header (ELF,
+Mach-O, universal Mach-O or PE) names the target OS and, where the
+architecture is known, the target architecture (`SMT_FOREIGN_TARGET_GOOS`/
+`GOARCH`, then `GOOS`/`GOARCH`, then the host). A class directory copied or
+shared between macOS and Linux is rebuilt instead of failing with
+`exec format error`. A file that is not a recognised executable is rebuilt.
+
+Runnable examples that run the Go tool report, on failure, the exit code, the
+start error and the output, so a worker without Go explains itself.
+
+Terminals on macOS. kqueue cannot poll ptys, so the terminal master stays
+blocking on macOS (nonblocking elsewhere). Terminal input is bounded to one
+second either way: by a write deadline where the platform supports one, and
+otherwise by writing in a goroutine and returning an error, naming the
+terminal and byte count, if the program has not read the input in time.
+
+Spawns over NATS. A worker subscribes to
+`smt.<cluster>.worker.<workerId>.spawn` on the broker it already dials and puts
+that subject in every heartbeat (`spawnSubject`); the coordinator records it on
+the worker entry. For a worker with a spawn subject the coordinator publishes
+the SpawnRequest there with a private reply inbox instead of `POST /spawn`.
+The worker answers at once with an empty message carrying header
+`Smt-Spawn: accepted`, then with the SpawnResponse JSON. The coordinator waits
+`SMT_WORKER_ACK_TIMEOUT_MS` (default 5000) for the acknowledgement and the
+spawn timeout plus 5s for the result; a first reply without the header is
+taken as the result. No responders, no acknowledgement, or no result after an
+acknowledgement counts as unreachable: the worker is evicted and the spawn
+moves on, as for an HTTP transport failure. The acknowledgement is needed
+because a broker joined by a leaf node kept routing a dead worker's subject
+and gave no "no responders"; without it the spawn waited the full 80s. Over NATS the source bundle travels by digest
+only (`sourceBundle: {digest}`); the coordinator remembers the 16 bundles it
+most recently sent. A worker given a digest-only bundle uses its cached copy
+(the bundle manifest in its cache directory) or fetches
+`GET /source-bundle?digest=<hex>` from the coordinator, which serves a
+remembered bundle or its current class-path bundle and otherwise answers 404
+naming the digest; the worker checks the fetched files against the digest. A
+request larger than the NATS call limit fails with a message naming the limit,
+or goes over HTTP when the worker also listens. A worker that cannot reach
+NATS at start takes spawns over HTTP only and advertises no subject.
+
+Workers without a port. `smt worker --no-listen` opens no listener: it takes
+spawns only over NATS (and refuses to start without NATS), registers and
+heartbeats with port 0, and is stopped by SIGTERM or interrupt, which shut its
+objects down first as `POST /shutdown` does. A worker that dies any other way
+(crash, SIGHUP, lost host) leaves its objects running under the coordinator's
+pulses. Such a worker needs only outbound connections: to NATS and to the
+coordinator's HTTP for heartbeats, registration checks and bundle fetches.
+
+Windows. Worker and shell children start with `CREATE_NEW_PROCESS_GROUP`, the
+Windows counterpart of the Unix process group, so a console interrupt aimed at
+the worker does not end its objects. The tree cross-compiles and vets for
+`GOOS=windows`; the PTY terminal stays Unix-only.
+
 ## Timeout follow-up design
 
 The intended next change is to carry a deadline through the call chain, reject

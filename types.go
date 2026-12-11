@@ -117,6 +117,7 @@ type SpawnRequest struct {
 	PulseTimeoutSecs int           `json:"pulseTimeoutSecs,omitempty"` // pulse-GC timeout override
 	AutoInit         bool          `json:"autoInit,omitempty"`         // call initialize on startup
 	SourceBundle     *SourceBundle `json:"sourceBundle,omitempty"`     // class source cache for remote workers
+	PreferWorker     string        `json:"preferWorker,omitempty"`     // worker ID to place the object on while that worker is registered (blocks follow their parent)
 }
 
 type SourceBundle struct {
@@ -187,6 +188,7 @@ type WorkerEntry struct {
 	ID             string    `json:"id"`
 	Host           string    `json:"host"`
 	Port           int       `json:"port"`
+	SpawnSubject   string    `json:"spawnSubject,omitempty"` // NATS subject taking spawn requests; empty for an HTTP-only worker
 	InFlightSpawns int       `json:"inFlightSpawns"`
 	AssignedSpawns uint64    `json:"assignedSpawns"`
 	LastSeen       time.Time `json:"-"`
@@ -205,6 +207,7 @@ type WorkerHeartbeatRequest struct {
 	WorkerID string `json:"workerId"`
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
+	SpawnSubject string `json:"spawnSubject,omitempty"` // NATS subject on which the worker takes spawn requests; Port is 0 when the worker has no HTTP listener
 }
 
 // RegistryResponse carries the full live-object registry.

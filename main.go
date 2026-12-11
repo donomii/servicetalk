@@ -182,6 +182,7 @@ func runWorkerCmd(args []string) {
 	coord := fs.String("coordinator", "http://localhost:8000", "coordinator URL")
 	host := fs.String("host", "", "advertised hostname (auto-detected if empty)")
 	port := fs.Int("port", 8001, "worker listen port")
+	noListen := fs.Bool("no-listen", false, "open no port: take spawn requests only on the worker's NATS subject")
 	var bind, token string
 	registerBindAndAuthFlags(fs, &bind, &token)
 	var paths pathFlag
@@ -191,7 +192,7 @@ func runWorkerCmd(args []string) {
 	setVerbose(verbose)
 	SetClassPath(paths)
 	applyAuthTokenFlag(token)
-	runWorker(*coord, *host, bind, *port)
+	runWorker(*coord, *host, bind, *port, !*noListen)
 }
 
 func runObjectCmd(args []string) {

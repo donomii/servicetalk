@@ -3,6 +3,7 @@ package main
 import (
  "encoding/base64"
  "encoding/json"
+ "errors"
  "fmt"
  "math"
  "os"
@@ -34,8 +35,7 @@ func (obj *ObjectServer) processTerminalMethod(name string,args []Value) Value {
  case "terminalWrite:":
   if len(args)!=1 || args[0].Kind!="string" { panic(signalError{msg:"Terminal write requires text"}) } else {}
   terminal:=processTerminalFile(state)
-  if err:=terminal.SetWriteDeadline(time.Now().Add(time.Second));err!=nil { panic(signalError{msg:"Prepare terminal input: "+err.Error()}) } else {}
-  count,err:=terminal.Write([]byte(args[0].Str))
+  count,err:=writeTerminalInput(terminal,[]byte(args[0].Str),time.Second)
   if err!=nil { panic(signalError{msg:fmt.Sprintf("Terminal wrote %d of %d input bytes: %v",count,len(args[0].Str),err)}) } else { return NumVal(float64(count)) }
  default:
   state.mu.Lock();defer state.mu.Unlock()
@@ -53,6 +53,25 @@ func terminalSize(columns,rows Value) (uint16,uint16) {
   if value.Kind!="number" || value.Num<1 || value.Num>65535 || math.Trunc(value.Num)!=value.Num { panic(signalError{msg:"Terminal dimensions must be integers from 1 to 65535"}) } else {}
  }
  return uint16(columns.Num),uint16(rows.Num)
+}
+
+// writeTerminalInput bounds a terminal write by limit. macOS ptys do not support
+// deadlines, so there the write runs in a goroutine and the caller stops waiting at limit.
+func writeTerminalInput(terminal *os.File,input []byte,limit time.Duration) (int,error) {
+ err:=terminal.SetWriteDeadline(time.Now().Add(limit))
+ if err==nil {
+  return terminal.Write(input)
+ } else if errors.Is(err,os.ErrNoDeadline) {
+  type writeResult struct { count int; err error }
+  done:=make(chan writeResult,1)
+  go func() { count,err:=terminal.Write(input);done<-writeResult{count,err} }()
+  select {
+  case result:=<-done: return result.count,result.err
+  case <-time.After(limit): return 0,fmt.Errorf("terminal %s did not accept %d input bytes within %s; the program is not reading its input and the write is still pending",terminal.Name(),len(input),limit)
+  }
+ } else {
+  return 0,fmt.Errorf("prepare terminal input on %s: %w",terminal.Name(),err)
+ }
 }
 
 func processTerminalFile(state *processState) *os.File {

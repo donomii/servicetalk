@@ -1,0 +1,10 @@
+{
+  "devbox_host": "devbox",
+  "devbox_dir": "/home/ubuntu/servicetalk-ssh",
+  "cluster": "macdevbox",
+  "coordinator_port": 18440,
+  "nats_port": 18442,
+  "leaf_port": 18444,
+  "tunnel_restart_seconds": 3,
+  "secret_dir": ".config/servicetalk-ssh"
+}

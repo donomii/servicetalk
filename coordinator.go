@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -134,6 +135,7 @@ func (c *Coordinator) newHTTPHandler(token string) http.Handler {
 	mux.HandleFunc("/object/", c.handleObjectDebug)
 	mux.HandleFunc("/spawn-failed", c.handleSpawnFailed)
 	mux.HandleFunc("/worker-heartbeat", c.handleWorkerHeartbeat)
+	mux.HandleFunc("/source-bundle", c.handleSourceBundle)
 	mux.HandleFunc("/", c.handleUI) // web REPL — catch-all serves UI
 	mux.HandleFunc("/reply", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK) // coordinator doesn't initiate messages, ignore replies
@@ -218,7 +220,7 @@ func runCoordinator(bind string, port int, mainClass string, mode string, evalEx
 		os.Exit(1)
 	}
 
-	logInfo("[coordinator] listening on %s, object transport %s\n", listener.Addr().String(), natsURL())
+	logInfo("[coordinator] listening on %s, object transport %s\n", listener.Addr().String(), natsURLForLog())
 
 	// Register coordinator itself as a Smalltalk object with a fixed ID.
 	// Objects can send messages to it using the symbol 'coordinator'.
@@ -907,6 +909,13 @@ func (c *Coordinator) handleDeregister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Coordinator) handleRegistry(w http.ResponseWriter, r *http.Request) {
+	if id := r.URL.Query().Get("id"); id != "" {
+		// One entry, or none: a worker waiting for a spawn polls this, and the
+		// full registry can be large to send every 100 ms across a slow link.
+		json.NewEncoder(w).Encode(HeartbeatResponse{Registry: c.registryEntry(id)})
+		return
+	} else {
+	}
 	c.mu.RLock()
 	entries := make([]ObjectEntry, 0, len(c.registry))
 	for _, e := range c.registry {
@@ -1038,11 +1047,22 @@ func (c *Coordinator) spawnRequest(req SpawnRequest) (SpawnResponse, error) {
 	defer func() {
 		c.recordSpawnLatency(start, err)
 	}()
-	worker := c.reserveWorker()
-	if worker != nil {
-		defer c.releaseWorker(worker.ID)
+	tried := map[string]bool{}
+	for worker := c.reserveWorkerFor(req.PreferWorker, tried); worker != nil; worker = c.reserveWorkerFor(req.PreferWorker, tried) {
+		tried[worker.ID] = true
 		resp, err = c.spawnOnWorker(worker, req)
-		return resp, err
+		c.releaseWorker(worker.ID)
+		if errors.Is(err, errWorkerUnreachable) && c.evictWorker(worker.ID) {
+			logInfo("[coordinator] evicted worker %s (%s) after a failed %s spawn; trying another worker: %v\n", worker.ID, worker.Address(), req.ClassName, err)
+		} else if errors.Is(err, errWorkerUnreachable) {
+			logInfo("[coordinator] worker %s (%s) unreachable for %s spawn; trying another worker: %v\n", worker.ID, worker.Address(), req.ClassName, err)
+		} else {
+			return resp, err
+		}
+	}
+	if len(tried) > 0 {
+		logInfo("[coordinator] no reachable worker for %s spawn after trying %d; spawning on the coordinator host\n", req.ClassName, len(tried))
+	} else {
 	}
 
 	resp, err = c.spawnLocalRequest(req)
@@ -1187,10 +1207,18 @@ func (c *Coordinator) spawnOnWorker(worker *WorkerEntry, req SpawnRequest) (Spaw
 		bundle, err := classBundleFromClassPath()
 		if err != nil { return SpawnResponse{}, fmt.Errorf("class source bundle: %w", err) } else { req.SourceBundle = bundle }
 	} else {}
+	if worker.SpawnSubject != "" {
+		resp, err := c.spawnOverNATS(worker, req)
+		if errors.Is(err, errSpawnTooLargeForNATS) && worker.Port > 0 {
+			logInfo("[coordinator] %v; sending it to worker %s over HTTP instead\n", err, worker.ID)
+		} else {
+			return resp, err
+		}
+	} else {}
 	body, _ := json.Marshal(req)
 	resp, err := rpcClient.Post(worker.URL()+"/spawn", "application/json", bytes.NewReader(body))
 	if err != nil {
-		return SpawnResponse{}, fmt.Errorf("worker %s unreachable: %w", worker.ID, err)
+		return SpawnResponse{}, fmt.Errorf("spawn %s on worker %s at %s: %w: %w", req.ClassName, worker.ID, worker.URL(), errWorkerUnreachable, err)
 	}
 	defer resp.Body.Close()
 
@@ -1955,12 +1983,13 @@ func (c *Coordinator) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Reque
 	if entry, ok := c.workers[req.WorkerID]; ok {
 		entry.Host = req.Host
 		entry.Port = req.Port
+		entry.SpawnSubject = req.SpawnSubject
 		entry.LastSeen = time.Now()
 	} else {
 		c.workers[req.WorkerID] = &WorkerEntry{
-			ID: req.WorkerID, Host: req.Host, Port: req.Port, InFlightSpawns: 0, AssignedSpawns: 0, LastSeen: time.Now(),
+			ID: req.WorkerID, Host: req.Host, Port: req.Port, SpawnSubject: req.SpawnSubject, InFlightSpawns: 0, AssignedSpawns: 0, LastSeen: time.Now(),
 		}
-		logInfo("[coordinator] worker registered: %s at %s:%d\n", req.WorkerID, req.Host, req.Port)
+		logInfo("[coordinator] worker registered: %s at %s:%d, spawn subject %q\n", req.WorkerID, req.Host, req.Port, req.SpawnSubject)
 	}
 	c.workerMu.Unlock()
 

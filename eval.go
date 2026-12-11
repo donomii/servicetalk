@@ -614,7 +614,7 @@ func (ctx *EvalCtx) evalBlock(node *Node) Value {
 		SelfOverride: ctx.selfOverride,
 	}
 
-	reqBody, _ := json.Marshal(generationSpawnRequest(SpawnRequest{ClassName: BuiltinClassBlock, BlockDef: bd}))
+	reqBody, _ := json.Marshal(generationSpawnRequest(SpawnRequest{ClassName: BuiltinClassBlock, BlockDef: bd, PreferWorker: spawningWorkerID()}))
 	resp, err := rpcClient.Post(ctx.obj.coordinatorURL+"/spawn", "application/json", bytes.NewReader(reqBody))
 	if err != nil {
 		ctx.obj.transcriptf("block: spawn failed: %v", err)

@@ -7,8 +7,18 @@ import (
  "testing"
 )
 
+// isolateUserCache points os.UserCacheDir at a temporary directory.  Linux
+// reads XDG_CACHE_HOME; macOS ignores it and uses $HOME/Library/Caches, so
+// both are set.  Without HOME a Mac run writes into the real user cache and a
+// later run reads what an earlier one left there.
+func isolateUserCache(t *testing.T) {
+ cache:=t.TempDir()
+ t.Setenv("XDG_CACHE_HOME",cache)
+ t.Setenv("HOME",cache)
+}
+
 func TestGenerationInheritanceUsesOriginalSourcesAfterForeignBuild(t *testing.T) {
- t.Setenv("XDG_CACHE_HOME",t.TempDir())
+ isolateUserCache(t)
  files:=[]SourceBundleFile{{Path:"Native/Native.smt",Data:[]byte("(foreign-class Native)")},{Path:"Native/native.c",Data:[]byte("original source")}}
  bundle:=&SourceBundle{Digest:digestSourceBundle(files),Files:files}
  directory,err:=stageSourceBundle(bundle)
@@ -24,7 +34,7 @@ func TestGenerationInheritanceUsesOriginalSourcesAfterForeignBuild(t *testing.T)
 }
 
 func TestStagedSourceManifestCannotSilentlyChange(t *testing.T) {
- t.Setenv("XDG_CACHE_HOME",t.TempDir())
+ isolateUserCache(t)
  files:=[]SourceBundleFile{{Path:"Original.st",Data:[]byte("class Original []")}}
  bundle:=&SourceBundle{Digest:digestSourceBundle(files),Files:files}
  directory,err:=stageSourceBundle(bundle)

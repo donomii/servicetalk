@@ -5,9 +5,11 @@ package main
 import (
  "os"
  "os/exec"
+ "syscall"
 )
 
-func configureJobGroup(command *exec.Cmd) {}
+// configureJobGroup starts the child in its own process group, so a console Ctrl+C or Ctrl+Break aimed at the parent does not reach it (the Windows match for Setpgid).
+func configureJobGroup(command *exec.Cmd) { command.SysProcAttr=&syscall.SysProcAttr{CreationFlags:syscall.CREATE_NEW_PROCESS_GROUP} }
 func signalJobGroup(command *exec.Cmd,signal os.Signal) error {
  if command.Process==nil { return os.ErrProcessDone } else { return command.Process.Signal(signal) }
 }

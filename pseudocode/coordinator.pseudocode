@@ -47,3 +47,9 @@ Spawn requests retain explicitly supplied source bundles. Local and worker launc
 
 Route GET/POST /session to collaboration session coordination.
 Shell completion recognizes the current open Smalltalk string. Program positions ask the live Shell for executable candidates; other string positions ask for session-aware paths. Keep spaces and escaped apostrophes intact, and expose terminal/pipeline/completion selectors in first-word completion.
+
+Route a spawn to the preferred worker when it is registered, otherwise the least-loaded worker. When a worker cannot be reached, evict it, log the eviction and try the next untried worker; with none left, spawn on the coordinator host. Return a worker that answers with an error to the caller unchanged.
+Answer GET /registry?id=ID with only that entry, or none; without id, answer with the whole registry.
+Spawn on a worker with a spawn subject by one NATS request carrying the source bundle by digest only; remember the 16 bundles most recently sent. No responders or a timeout means unreachable. A request over the NATS call limit fails naming the limit, or goes over HTTP when the worker has a port. A worker without a spawn subject gets POST /spawn as before.
+Record spawnSubject from each worker heartbeat.
+Answer GET /source-bundle?digest=D with a remembered bundle or the current class-path bundle of that digest; otherwise 404 naming the digest.

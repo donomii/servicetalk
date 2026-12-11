@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -44,6 +45,25 @@ func natsURL() string {
 		return url
 	}
 	return nats.DefaultURL
+}
+
+// natsURLForLog is natsURL with any token, user or password replaced by
+// REDACTED, for log lines and error messages.  SMT_NATS_URL may list several
+// servers separated by commas; each is redacted.
+func natsURLForLog() string {
+	servers := strings.Split(natsURL(), ",")
+	for i, server := range servers {
+		parsed, err := url.Parse(strings.TrimSpace(server))
+		if err != nil {
+			servers[i] = "(unparsable NATS URL: " + err.Error() + ")"
+		} else if parsed.User == nil {
+			servers[i] = strings.TrimSpace(server)
+		} else {
+			parsed.User = url.User("REDACTED")
+			servers[i] = parsed.String()
+		}
+	}
+	return strings.Join(servers, ",")
 }
 
 func natsClusterName() string {
@@ -115,7 +135,7 @@ func (natsCoreTransport) Init() error {
 		}
 		lastErr = err
 		if time.Now().After(deadline) {
-			return fmt.Errorf("connect NATS %s within %s: %w", natsURL(), natsStartupTimeout(), lastErr)
+			return fmt.Errorf("connect NATS %s within %s: %w", natsURLForLog(), natsStartupTimeout(), lastErr)
 		}
 		time.Sleep(natsDefaultReconnectWait)
 	}

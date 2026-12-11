@@ -1,0 +1,34 @@
+workerSpawnSubject(workerId) -> "smt.<cluster>.worker.<workerId token>.spawn"
+
+offerSourceBundle(bundle)
+    Remember the bundle by digest; keep the 16 most recent, dropping the oldest.
+
+coordinator handleSourceBundle(GET /source-bundle?digest=D)
+    Serve the remembered bundle for D, or the current class-path bundle when its digest is D.
+    Otherwise answer 404 with a message naming D and what the coordinator serves.
+
+coordinator spawnOverNATS(worker, request) -> SpawnResponse or error
+    Remember the request's bundle and replace it with its digest alone.
+    If the encoded request exceeds the NATS call limit, fail with errSpawnTooLargeForNATS naming the size and limit.
+    requestWithAck on the worker's spawn subject: acknowledgement timeout SMT_WORKER_ACK_TIMEOUT_MS (5s), result timeout spawn timeout plus 5s.
+    No responders, no acknowledgement, or no result after one: fail wrapped in errWorkerUnreachable, so routing evicts the worker and moves on.
+
+requestWithAck(subject, body, ackTimeout, resultTimeout)
+    Subscribe a fresh inbox, publish with that reply subject.
+    First reply: status 503 is no responders; header Smt-Spawn: accepted means wait for the result; anything else is the result.
+    Decode the reply; a reply with error text fails with that text.
+
+worker serveSpawnsOverNATS()
+    Connect to NATS, subscribe to the spawn subject, flush to confirm, record the subject for heartbeats.
+    Each request is answered on its own goroutine: first an empty reply with header Smt-Spawn: accepted, then the SpawnResponse.
+
+worker completeSourceBundle(bundle)
+    A nil bundle or one with files is returned unchanged.
+    Reject a digest that is not hex. Use the cached bundle directory's manifest when present; else fetch from the coordinator.
+
+fetchSourceBundle(coordinator, digest)
+    GET /source-bundle; a non-200 answer fails with status and body.
+    Decode with a size bound, check bundle limits and that the files hash to the digest.
+
+worker stopOnSignal()
+    On SIGTERM or interrupt, shut down local objects (5s limit) and exit 0.

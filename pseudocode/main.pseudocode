@@ -9,6 +9,9 @@ coordinator command(arguments)
     Validate script, add its containing directory to class lookup, and select
     strict one-shot script mode.
 
+worker command(arguments)
+    Parse existing worker options and --no-listen; run the worker with listen unless --no-listen is given.
+
 Internal object --snapshot supplies a native clone bootstrap file; ordinary starts are unchanged.
 
 Shell startup searches user paths, current directory and normal bundled classes before legacy shell example fallbacks. Pass the same ordered paths to child object processes.

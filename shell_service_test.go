@@ -55,13 +55,17 @@ func TestShellChildProcess(t *testing.T) {
 
 func TestShellProcessStreamsInputAndEnvironment(t *testing.T) {
  base:=shellTestRuntime(t)
- directory:=filepath.Join(t.TempDir(),"process directory")
+ root:=t.TempDir()
+ directory:=filepath.Join(root,"process directory")
+ // The child reports its working directory with symlinks resolved (/var is /private/var on macOS).
+ resolvedRoot,err:=filepath.EvalSymlinks(root)
+ if err!=nil { t.Fatal(err) } else {}
  executable,err:=os.Executable()
  if err!=nil { t.Fatal(err) } else {}
  sourceTestEval(t,base,"shell := Shell new. shell mkdir: "+smalltalkString(directory)+". shell cd: "+smalltalkString(directory)+". shell env: 'SERVICETALK_SHELL_HELPER' put: '1'. shell env: 'SERVICETALK_SHELL_VALUE' put: 'persisted value'")
  command:="shell run: "+smalltalkString(executable)+" args: #('-test.run=^TestShellChildProcess$' '--' 'spaces ; $literal') input: 'hello stdin'"
  sourceTestEval(t,base,"job := "+command)
- want:="cwd="+directory+"\nenv=persisted value\ninput=hello stdin\narg=spaces ; $literal"
+ want:="cwd="+filepath.Join(resolvedRoot,"process directory")+"\nenv=persisted value\ninput=hello stdin\narg=spaces ; $literal"
  checks:=map[string]string{"job stdout":want,"job stderr":"diagnostic line","job exitCode":"7","job status":"exited","job error = ''":"true","job directory":directory,"shell jobs size":"1","shell lastProcess = job":"true"}
  for code,expected:=range checks {
   if got:=sourceTestEval(t,base,code);got!=expected { t.Fatalf("%s: got %q want %q",code,got,expected) } else {}
