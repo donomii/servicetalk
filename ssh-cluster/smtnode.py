@@ -167,9 +167,17 @@ def run_worker(args):
 
 
 def tunnel_argv():
+    """The tunnel's ssh command.
+
+    -tt and a remote command give the connection an interactive session, which
+    makes both OpenSSH ends set TCP_NODELAY.  Under -N neither end does, and
+    Nagle's algorithm holds the second of two quick writes (an HTTP body after
+    its headers, a NATS message after another) for a full round trip.
+    sleep exits when the session's terminal closes with the connection.
+    """
     c = CONFIG
     return [
-        "ssh", "-N",
+        "ssh", "-tt",
         "-o", "BatchMode=yes",
         "-o", "ExitOnForwardFailure=yes",
         "-o", "ServerAliveInterval=5",
@@ -178,6 +186,7 @@ def tunnel_argv():
         "-R", f"{LOOPBACK}:{c['coordinator_port']}:{LOOPBACK}:{c['coordinator_port']}",
         "-R", f"{LOOPBACK}:{c['leaf_port']}:{LOOPBACK}:{c['leaf_port']}",
         c["devbox_host"],
+        "sleep", "infinity",
     ]
 
 
@@ -197,7 +206,7 @@ def run_tunnel(_args):
     while True:
         say("tunnel", "connecting: " + " ".join(tunnel_argv()))
         started = time.time()
-        child = subprocess.Popen(tunnel_argv())
+        child = subprocess.Popen(tunnel_argv(), stdin=subprocess.DEVNULL)
         code = child.wait()
         say("tunnel", f"ssh exited with status {code} after {time.time() - started:.1f}s; reconnecting in {CONFIG['tunnel_restart_seconds']}s")
         time.sleep(CONFIG["tunnel_restart_seconds"])

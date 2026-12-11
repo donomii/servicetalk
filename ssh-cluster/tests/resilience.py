@@ -81,7 +81,7 @@ def wait_for_workers(want, seconds):
 
 
 def ssh_child_pid():
-    out = subprocess.run(["pgrep", "-f", "ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes"], capture_output=True, text=True).stdout.split()
+    out = subprocess.run(["pgrep", "-f", "ssh -tt -o BatchMode=yes -o ExitOnForwardFailure=yes"], capture_output=True, text=True).stdout.split()
     if out:
         return int(out[0])
     else:
