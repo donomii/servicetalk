@@ -70,14 +70,14 @@ func shellQuotedFragment(prefix string) (int,string,bool) {
 }
 
 func shellRemoteCompletions(shell ObjectEntry,method,prefix string) []string {
- reply,err:=sendNATSCall(shell.Subject,method,[]Value{StrVal(prefix)},3*time.Second)
+ reply,err:=sendBrokerCall(shell.Subject,method,[]Value{StrVal(prefix)},3*time.Second)
  if err!=nil || reply.Signaled || reply.Result.Kind!="objid" { return nil } else {}
- subject:=natsSubjectForObject(reply.Result.ObjID)
- count,err:=sendNATSCall(subject,"size",nil,3*time.Second)
+ subject:=brokerSubjectForObject(reply.Result.ObjID)
+ count,err:=sendBrokerCall(subject,"size",nil,3*time.Second)
  if err!=nil || count.Signaled { return nil } else {}
  names:=[]string{}
  for i:=0;i<int(count.Result.Num);i++ {
-  value,err:=sendNATSCall(subject,"at:",[]Value{NumVal(float64(i))},3*time.Second)
+  value,err:=sendBrokerCall(subject,"at:",[]Value{NumVal(float64(i))},3*time.Second)
   if err!=nil || value.Signaled { return nil } else { names=append(names,value.Result.Str) }
  }
  return names

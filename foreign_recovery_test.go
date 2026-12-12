@@ -22,7 +22,7 @@ func TestMCPForeignSignalsAndHeldReferences(t *testing.T) {
 	} else {
 		writeForeignRecoveryFixture(t, dir)
 	}
-	srv := startNATSTestServerOnPort(t, -1)
+	srv := startBrokerTestServerOnPort(t, -1)
 	t.Cleanup(srv.Shutdown)
 	base := startMCPTestCoordinator(t, srv.ClientURL(), dir)
 	result := mcpTestCall(t, base, "eval", MCPToolArguments{Code: "keeper := Keeper new. target := Counter new. keeper hold: target. target := nil"})

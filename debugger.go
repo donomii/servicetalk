@@ -69,7 +69,7 @@ func (obj *ObjectServer) startDebug(request DebugRequest) (DebugSnapshot,error) 
  obj.ensureMailbox()
  req:=MessageRequest{MsgID:newUUID(),ChainID:newUUID(),Method:"__debugRun:",Args:[]Value{StrVal(state.ID)}}
  select {
- case obj.mailbox<-objectNATSCall{req:req,msg:debugResponder{}}: return session.snapshot(),nil
+ case obj.mailbox<-objectBrokerCall{req:req,msg:debugResponder{}}: return session.snapshot(),nil
  default:
   session.complete("aborted",Nil,"normal mailbox is full")
   return DebugSnapshot{},fmt.Errorf("debug %s: normal mailbox is full",obj.id)

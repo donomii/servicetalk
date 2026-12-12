@@ -1,0 +1,7 @@
+foreignBinaryMatchesTarget(path) -> bool
+    Read the executable header (ELF, Mach-O, universal Mach-O, PE).
+    Not an executable: false.
+    OS family differs from the foreign target OS: false.
+    Architecture unknown to the mapping: true.
+    Otherwise: architecture equals the foreign target architecture.
+    A universal Mach-O matches when any of its slices has the target architecture.

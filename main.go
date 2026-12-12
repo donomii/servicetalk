@@ -24,14 +24,17 @@ import (
 // subcommands are for cluster deployments and the object-spawn hook.
 
 func main() {
-	stopEmbeddedNATS, err := startEmbeddedNATS()
+	stopEmbeddedBroker, err := startEmbeddedBroker()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	defer stopEmbeddedNATS()
+	defer stopEmbeddedBroker()
 	if len(os.Args) >= 2 {
 		switch os.Args[1] {
+		case "broker":
+			runBrokerCmd(os.Args[2:])
+			return
 		case "coordinator":
 			runCoordinatorCmd(os.Args[2:])
 			return
@@ -182,6 +185,9 @@ func runWorkerCmd(args []string) {
 	coord := fs.String("coordinator", "http://localhost:8000", "coordinator URL")
 	host := fs.String("host", "", "advertised hostname (auto-detected if empty)")
 	port := fs.Int("port", 8001, "worker listen port")
+	noListen := fs.Bool("no-listen", false, "open no port: take spawn requests only on the worker's broker subject")
+	memoryLimit := fs.Int("memory-limit", envInt(workerMemoryLimitVar, 0), "most memory in MB this worker's objects may hold together; 0 for no limit beyond the machine's (also via "+workerMemoryLimitVar+")")
+	memoryReserve := fs.Int("memory-reserve", envInt(workerMemoryReserveVar, -1), "available memory in MB the worker leaves to the rest of the machine; -1 for a tenth of the machine's memory, at least 512 (also via "+workerMemoryReserveVar+")")
 	var bind, token string
 	registerBindAndAuthFlags(fs, &bind, &token)
 	var paths pathFlag
@@ -191,7 +197,7 @@ func runWorkerCmd(args []string) {
 	setVerbose(verbose)
 	SetClassPath(paths)
 	applyAuthTokenFlag(token)
-	runWorker(*coord, *host, bind, *port)
+	runWorker(*coord, *host, bind, *port, !*noListen, newWorkerMemory(int64(*memoryLimit), int64(*memoryReserve)))
 }
 
 func runObjectCmd(args []string) {
@@ -322,6 +328,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  smt shell                    command shell (ls, cd, run, jobs, …) on stdin")
 	fmt.Fprintln(w, "  smt --eval EXPR              one-shot eval, print, exit")
 	fmt.Fprintln(w, "  smt shutdown [--port N]      gracefully stop the coordinator at that port")
+	fmt.Fprintln(w, "  smt broker [--listen H:P] [--upstream URL]   message broker for a cluster")
 	fmt.Fprintln(w, "  smt coordinator [flags]      coordinator only (daemon / web REPL)")
 	fmt.Fprintln(w, "  smt worker --coordinator URL [flags]")
 	fmt.Fprintln(w, "  smt object  --class C --id ID [flags]   (internal)")

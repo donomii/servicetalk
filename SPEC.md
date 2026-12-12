@@ -2,7 +2,7 @@
 
 ServiceTalk evaluates Smalltalk syntax in cooperating object processes. The
 coordinator owns the registry and reachability roots; workers can host objects;
-NATS carries calls and replies. The existing README is the detailed language,
+The broker (`smt broker`) carries calls and replies. The existing README is the detailed language,
 object-model, foreign-class, packaging and deployment reference. This spec
 records the repaired executable-file lifecycle and closure reachability
 contract; it does not replace the rest of that reference.
@@ -34,7 +34,7 @@ contract; it does not replace the rest of that reference.
 
 ## Isolation, deadline and cleanup
 
-The script runner launches its own coordinator subprocess and embedded NATS
+The script runner launches its own coordinator subprocess and embedded
 broker. It clears inherited broker URL, cluster, registry-file and advertised
 host settings, chooses a unique namespace, and advertises loopback. The script
 coordinator binds loopback, with port zero requesting a port assigned by the
@@ -43,7 +43,7 @@ probe/close/rebind port selection is used. No parent workspace or persisted
 registry is adopted. Ordinary serving modes retain their existing bind behavior.
 
 The runner waits for the child rather than starting a detached coordinator in
-its own process. Its deadline is the sum of configured NATS startup, spawn and
+its own process. Its deadline is the sum of configured broker startup, spawn and
 evaluation timeouts plus ten seconds for cleanup, capped at 24 hours. This is an
 outer lifecycle bound, not receiver-side cooperative cancellation. The normal
 one-shot path requests child-object shutdown on success and error. On Unix the
@@ -87,7 +87,7 @@ The clean source tree must build without overlays. Local suites exercise the
 real CLI through a subprocess, isolated embedded brokers, script success,
 empty input, syntax/signal failure, sibling classes, continued batch execution,
 and background-child cleanup on Unix. Pulse tests cover both the reference set
-and actual NATS propagation from an escaped block to its lexical owner. Full
+and actual broker propagation from an escaped block to its lexical owner. Full
 unit/integration and race tests remain required.
 
 ## MCP interface
@@ -99,7 +99,7 @@ object; `tools/list` describes available tools and their argument schemas.
 Accepted notifications receive HTTP 202 with no body. Requests receive one
 JSON response. GET returns 405 because no SSE stream is offered. An Origin
 header, when present, must match the coordinator host. Unsupported explicit
-protocol versions are rejected. Requests are bounded by `SMT_NATS_MAX_CALL_BYTES`.
+protocol versions are rejected. Requests are bounded by `SMT_BROKER_MAX_CALL_BYTES`.
 Oversized bodies return HTTP 413. Invalid JSON/UTF-8 and invalid JSON-RPC
 envelopes are rejected. Request IDs must be strings or integer numbers;
 explicit null IDs and non-object params are invalid. Initialization requires
@@ -206,6 +206,137 @@ reachable objects still answer: pulses come from the coordinator, so worker
 death alone does not imply object death. Broker-outage tests verify failure
 reporting and reconnection with the same object state. C integration tests
 verify signal propagation and explicit pulse forwarding to a C-held reference.
+
+## Workers across a slow or broken link
+
+These rules came from running one cluster across a Mac and a Linux host joined
+only by SSH port forwards (see `ssh-cluster/NOTES.md`).
+
+Spawn routing. The coordinator reserves the least-loaded untried worker, or the
+request's `preferWorker` when that worker is registered and untried. When the
+worker cannot be reached — the connection fails or is reset before a response
+arrives — the coordinator evicts it from routing at once, logs the eviction and
+tries the next untried worker; with none left it spawns on its own host. A
+worker that answers with an error is not retried and its error is returned. An
+evicted worker rejoins with its next heartbeat. A reset after the worker
+received the request can, rarely, start an object nobody references; pulse GC
+ends it after the pulse timeout.
+
+Block placement. SpawnRequest has optional `preferWorker` (a worker ID). A
+block spawn sets it to `SMT_WORKER_ID` of the object creating the block, so a
+block runs on its lexical owner's worker. Blocks read and write their owner's
+fields by message, so a block placed on another host pays the link's round
+trip for every access. Coordinator-hosted processes send no preference.
+Constructor spawns (`Foo new`) keep ordinary least-loaded placement.
+
+Worker spawn wait. After starting a child the worker polls
+`GET /registry?id=<objectId>`. With `id` the coordinator returns only that entry
+(or none); without `id` it returns the whole registry as before. A new worker
+against an older coordinator receives the whole registry and still finds the
+entry.
+
+Worker children run in their own process group (`configureJobGroup`). A hangup
+or interrupt aimed at the worker's terminal, `screen` or SSH session therefore
+does not end its objects; they live while the coordinator pulses them. The
+worker's `/shutdown` still stops them deliberately.
+
+Logged broker addresses. Log lines and connection errors show `SMT_BROKER_URL`
+through `brokerURLForLog`: the token in `smt://TOKEN@host:port` is replaced by
+`REDACTED`. The real URL is used only to connect.
+
+Foreign binaries built for another platform. A foreign class is up to date only
+when its binary is newer than its sources and its executable header (ELF,
+Mach-O, universal Mach-O or PE) names the target OS and, where the
+architecture is known, the target architecture (`SMT_FOREIGN_TARGET_GOOS`/
+`GOARCH`, then `GOOS`/`GOARCH`, then the host). A class directory copied or
+shared between macOS and Linux is rebuilt instead of failing with
+`exec format error`. A file that is not a recognised executable is rebuilt.
+
+Runnable examples that run the Go tool report, on failure, the exit code, the
+start error and the output, so a worker without Go explains itself.
+
+Terminals on macOS. kqueue cannot poll ptys, so the terminal master stays
+blocking on macOS (nonblocking elsewhere). Terminal input is bounded to one
+second either way: by a write deadline where the platform supports one, and
+otherwise by writing in a goroutine and returning an error, naming the
+terminal and byte count, if the program has not read the input in time.
+
+Spawns over the broker. A worker subscribes to
+`smt.<cluster>.worker.<workerId>.spawn` on the broker it already dials and puts
+that subject in every heartbeat (`spawnSubject`); the coordinator records it on
+the worker entry. For a worker with a spawn subject the coordinator publishes
+the SpawnRequest there with a private reply inbox instead of `POST /spawn`.
+The worker answers at once with an empty message carrying header
+`Smt-Spawn: accepted`, then with the SpawnResponse JSON. The coordinator waits
+`SMT_WORKER_ACK_TIMEOUT_MS` (default 5000) for the acknowledgement and the
+spawn timeout plus 5s for the result; a first reply without the header is
+taken as the result. No responders, responder gone, no acknowledgement, or no
+result after an acknowledgement counts as unreachable: the worker is evicted
+and the spawn moves on, as for an HTTP transport failure. The broker answers
+"no responders" and "responder gone" itself as soon as it knows; the
+acknowledgement timeout covers a worker that is connected but stuck. Over the
+broker the source bundle travels by digest
+only (`sourceBundle: {digest}`); the coordinator remembers the 16 bundles it
+most recently sent. A worker given a digest-only bundle uses its cached copy
+(the bundle manifest in its cache directory) or fetches
+`GET /source-bundle?digest=<hex>` from the coordinator, which serves a
+remembered bundle or its current class-path bundle and otherwise answers 404
+naming the digest; the worker checks the fetched files against the digest. A
+request larger than the broker call limit fails with a message naming the limit,
+or goes over HTTP when the worker also listens. A worker that cannot reach
+the broker at start takes spawns over HTTP only and advertises no subject.
+
+Spawns that stay on the worker. An object started by a worker
+(`SMT_WORKER_ID`) sends its block spawns straight to that worker's spawn
+subject, with the source bundle by digest, and goes to the coordinator's
+`POST /spawn` only when the worker cannot be reached. Every object registers
+first on `smt.<cluster>.coordinator.register` (a reply with no data means
+registered, otherwise the data is the error) and falls back to
+`POST /register`. An object started by a worker then publishes its id on
+`smt.<cluster>.worker.<workerId>.ready`, and the worker answers the spawn on
+that signal; it also polls `GET /registry?id=` (once a second with the
+broker, every 100 ms without) and fails the spawn as soon as the new process
+exits. A spawn still returns only after the object has registered.
+
+Memory-aware placement. A worker's free memory for objects is the memory its
+OS reports as available (Linux `MemAvailable`; on macOS free, speculative,
+purgeable and file-backed pages; on Windows `GlobalMemoryStatusEx`) less a
+reserve it leaves to the machine (`--memory-reserve` MB or
+`SMT_WORKER_MEMORY_RESERVE_MB`; default a tenth of physical memory, at least
+512 MB), and with `--memory-limit` (`SMT_WORKER_MEMORY_LIMIT_MB`) no more than
+that limit less the resident memory of its objects. The worker sends this
+report (`MemoryReport`) with every heartbeat and publishes it on
+`smt.<cluster>.coordinator.worker-memory` whenever free memory moves by 64 MB
+or more; `GET /workers` lists the workers with their latest reports. A worker
+refuses a spawn while it is below its minimum free memory
+(`SMT_SPAWN_MIN_FREE_MB`, default 256): the reply carries `noMemory` and the
+report. The coordinator tries workers with room first, a preferred worker
+only when it has room, and workers whose last report showed them full last,
+since they check again; a refusal moves the spawn to the next worker without
+evicting the refusing one. When every worker tried refused for memory the
+spawn fails with "no worker has memory"; it does not fall back to the
+coordinator's machine. A block whose own worker refuses is placed by the
+coordinator. Objects already placed are not moved, and an object that grows
+after it starts is counted only from then on.
+
+Replies too large for the broker. A reply that encodes to more than one
+broker frame (64 MiB less 64 KiB for subject and headers) is sent as a
+signalled error naming its size. The broker client refuses to send any frame
+over its limit (`broker.ErrFrameTooLarge`) rather than send it and have the
+broker close the connection.
+
+Workers without a port. `smt worker --no-listen` opens no listener: it takes
+spawns only over the broker (and refuses to start without it), registers and
+heartbeats with port 0, and is stopped by SIGTERM or interrupt, which shut its
+objects down first as `POST /shutdown` does. A worker that dies any other way
+(crash, SIGHUP, lost host) leaves its objects running under the coordinator's
+pulses. Such a worker needs only outbound connections: to the broker and to the
+coordinator's HTTP for heartbeats, registration checks and bundle fetches.
+
+Windows. Worker and shell children start with `CREATE_NEW_PROCESS_GROUP`, the
+Windows counterpart of the Unix process group, so a console interrupt aimed at
+the worker does not end its objects. The tree cross-compiles and vets for
+`GOOS=windows`; the PTY terminal stays Unix-only.
 
 ## Timeout follow-up design
 
@@ -386,7 +517,7 @@ GET /wiring, optionally with id, returns WiringResponse {objectId,definition,run
 
 ## Mobility investigation
 
-Native snapshots demonstrate that loaded behavior and runtime-visible state can be copied onto a worker while preserving super sends and object references. Current clone spawning allocates a new object identity. Moving an existing object would additionally require quiescing its mailbox, handing off its NATS subject/registry identity without two active receivers, accounting for in-flight calls, transferring GC-root/placement ownership and restoring language-specific external state. Foreign bridges, open processes/sockets and active evaluator stacks do not expose a portable transfer protocol. A future native-only handoff could use an explicit quiescent snapshot protocol; cross-language or cross-OS objects need per-runtime export/import adapters. No arbitrary object migration is implemented or promised. This item remains research rather than a requested migration feature.
+Native snapshots demonstrate that loaded behavior and runtime-visible state can be copied onto a worker while preserving super sends and object references. Current clone spawning allocates a new object identity. Moving an existing object would additionally require quiescing its mailbox, handing off its broker subject/registry identity without two active receivers, accounting for in-flight calls, transferring GC-root/placement ownership and restoring language-specific external state. Foreign bridges, open processes/sockets and active evaluator stacks do not expose a portable transfer protocol. A future native-only handoff could use an explicit quiescent snapshot protocol; cross-language or cross-OS objects need per-runtime export/import adapters. No arbitrary object migration is implemented or promised. This item remains research rather than a requested migration feature.
 
 ## Inspectable asynchronous messages
 

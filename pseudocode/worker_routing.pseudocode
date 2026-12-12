@@ -1,0 +1,11 @@
+errWorkerUnreachable: marks a spawn that received no answer from its worker.
+
+spawningWorkerID: the ID of the worker that started this process, or empty for coordinator-hosted processes.
+
+reserveWorkerFor(preferred, tried) -> worker or none
+    Skip tried workers. Choose the preferred worker when present, otherwise the one with fewest in-flight spawns, then fewest assigned spawns, then lowest ID. Count the reservation.
+
+registryEntry(id) -> zero or one registry entries
+
+evictWorker(id) -> whether it was registered
+    Remove the worker from routing. Its next heartbeat registers it again.

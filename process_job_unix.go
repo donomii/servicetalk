@@ -5,6 +5,7 @@ package main
 import (
  "os"
  "os/exec"
+ "runtime"
  "syscall"
 
  "golang.org/x/sys/unix"
@@ -18,6 +19,8 @@ func signalJobGroup(command *exec.Cmd,signal os.Signal) error {
 }
 
 func configureTerminalIO(terminal *os.File) error {
+ // macOS kqueue cannot poll ptys, so a non-blocking pty there returns EAGAIN to every read and the reader stops. Leave it blocking.
+ if runtime.GOOS=="darwin" { return nil } else {}
  raw,err:=terminal.SyscallConn()
  if err!=nil { return err } else {}
  var configureErr error

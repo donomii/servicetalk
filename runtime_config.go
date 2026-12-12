@@ -5,18 +5,18 @@ import "time"
 const spawnTimeoutVar = "SMT_SPAWN_TIMEOUT_MS"
 const evalTimeoutVar = "SMT_EVAL_TIMEOUT_MS"
 const internalHTTPMaxRequestBytesVar = "SMT_INTERNAL_HTTP_MAX_BYTES"
-const natsMaxCallBytesVar = "SMT_NATS_MAX_CALL_BYTES"
+const brokerMaxCallBytesVar = "SMT_BROKER_MAX_CALL_BYTES"
 const sourceBundleMaxBytesVar = "SMT_SOURCE_BUNDLE_MAX_BYTES"
 const sourceBundleMaxFilesVar = "SMT_SOURCE_BUNDLE_MAX_FILES"
 
 const internalHTTPDefaultMaxRequestBytes = 320 * 1024 * 1024
-const natsDefaultMaxCallBytes = 1024 * 1024
+const brokerDefaultMaxCallBytes = 1024 * 1024
 const sourceBundleDefaultMaxBytes = 256 * 1024 * 1024
 const sourceBundleDefaultMaxFiles = 10000
 const evalDefaultTimeout = 30 * time.Second
 
 func spawnTimeout() time.Duration {
-	fallback := natsStartupTimeout() + 15*time.Second
+	fallback := brokerStartupTimeout() + 15*time.Second
 	return envDuration(spawnTimeoutVar, fallback, time.Millisecond)
 }
 
@@ -32,10 +32,10 @@ func internalHTTPMaxRequestBytes() int64 {
 	return int64(n)
 }
 
-func natsMaxCallBytes() int {
-	n := envInt(natsMaxCallBytesVar, natsDefaultMaxCallBytes)
+func brokerMaxCallBytes() int {
+	n := envInt(brokerMaxCallBytesVar, brokerDefaultMaxCallBytes)
 	if n <= 0 {
-		return natsDefaultMaxCallBytes
+		return brokerDefaultMaxCallBytes
 	}
 	return n
 }

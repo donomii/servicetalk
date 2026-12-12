@@ -21,8 +21,8 @@ func TestProcessStopAndStatusWhileWaiting(t *testing.T) {
  object.processStartArgv(executable,[]string{"-test.run=^TestProcessControlChild$"},"")
  t.Cleanup(func(){object.processSignal("KILL")})
  object.ensureMailbox()
- waiting:=&signalingNATSResponder{done:make(chan struct{})}
- object.dispatchNATSCall(MessageRequest{MsgID:"wait",ChainID:"wait",Method:"wait"},waiting)
+ waiting:=&signalingBrokerResponder{done:make(chan struct{})}
+ object.dispatchBrokerCall(MessageRequest{MsgID:"wait",ChainID:"wait",Method:"wait"},waiting)
  deadline:=time.Now().Add(time.Second)
  for !object.isActiveChain("wait") && time.Now().Before(deadline) { time.Sleep(time.Millisecond) }
  if !object.isActiveChain("wait") { t.Fatal("wait did not enter the application mailbox") } else {}
@@ -30,8 +30,8 @@ func TestProcessStopAndStatusWhileWaiting(t *testing.T) {
   {MsgID:"status",ChainID:"status",Method:"status"},
   {MsgID:"stop",ChainID:"stop",Method:"signal:",Args:[]Value{StrVal("TERM")}},
  } {
-  response:=&signalingNATSResponder{done:make(chan struct{})}
-  object.dispatchNATSCall(request,response)
+  response:=&signalingBrokerResponder{done:make(chan struct{})}
+  object.dispatchBrokerCall(request,response)
   select { case <-response.done: case <-time.After(time.Second):t.Fatalf("%s queued behind wait",request.Method) }
   var reply ReplyRequest
   if err:=json.Unmarshal(response.body,&reply);err!=nil { t.Fatal(err) } else if reply.Signaled { t.Fatal(reply.SignalMsg) } else {}

@@ -35,7 +35,7 @@ func TestScriptCompletionReapsBackgroundDescendants(t *testing.T) {
 }
 
 func TestScriptDeadlineCleansUpBlockedObjectAndChild(t *testing.T) {
-	t.Setenv(natsStartupTimeoutVar, "1000")
+	t.Setenv(brokerStartupTimeoutVar, "1000")
 	t.Setenv(spawnTimeoutVar, "1000")
 	t.Setenv(evalTimeoutVar, "200")
 	dir := t.TempDir()

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -134,6 +135,8 @@ func (c *Coordinator) newHTTPHandler(token string) http.Handler {
 	mux.HandleFunc("/object/", c.handleObjectDebug)
 	mux.HandleFunc("/spawn-failed", c.handleSpawnFailed)
 	mux.HandleFunc("/worker-heartbeat", c.handleWorkerHeartbeat)
+	mux.HandleFunc("/workers", c.handleWorkers)
+	mux.HandleFunc("/source-bundle", c.handleSourceBundle)
 	mux.HandleFunc("/", c.handleUI) // web REPL — catch-all serves UI
 	mux.HandleFunc("/reply", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK) // coordinator doesn't initiate messages, ignore replies
@@ -213,19 +216,27 @@ func runCoordinator(bind string, port int, mainClass string, mode string, evalEx
 	}()
 	time.Sleep(100 * time.Millisecond)
 
-	if err := c.startNATSReceiver(); err != nil {
-		fmt.Fprintf(os.Stderr, "[coordinator] NATS receiver: %v\n", err)
+	if err := c.startBrokerReceiver(); err != nil {
+		fmt.Fprintf(os.Stderr, "[coordinator] broker receiver: %v\n", err)
 		os.Exit(1)
 	}
+	if err := c.serveRegistrationsOverBroker(); err != nil {
+		fmt.Fprintf(os.Stderr, "[coordinator] register subject: %v\n", err)
+		os.Exit(1)
+	} else if err := c.serveWorkerMemoryOverBroker(); err != nil {
+		fmt.Fprintf(os.Stderr, "[coordinator] worker memory subject: %v\n", err)
+		os.Exit(1)
+	} else {
+	}
 
-	logInfo("[coordinator] listening on %s, object transport %s\n", listener.Addr().String(), natsURL())
+	logInfo("[coordinator] listening on %s, object transport %s\n", listener.Addr().String(), brokerURLForLog())
 
 	// Register coordinator itself as a Smalltalk object with a fixed ID.
 	// Objects can send messages to it using the symbol 'coordinator'.
 	c.mu.Lock()
 	c.registry[coordinatorID] = &ObjectEntry{
 		ID:        coordinatorID,
-		Subject:   natsSubjectForObject(coordinatorID),
+		Subject:   brokerSubjectForObject(coordinatorID),
 		ClassName: BuiltinClassCoordinator,
 		LastSeen:  time.Now(), // diagnostic — registration time, not heartbeat-driven
 	}
@@ -303,7 +314,7 @@ func (c *Coordinator) evalOnWorkspaceMethod(expr, method string) (string, error)
 }
 
 func (c *Coordinator) callObject(entry *ObjectEntry, method string, args []Value, timeout time.Duration) (Value, error) {
-	reply, err := sendNATSCall(entry.Subject, method, args, timeout)
+	reply, err := sendBrokerCall(entry.Subject, method, args, timeout)
 	if err != nil {
 		return Nil, err
 	}
@@ -632,7 +643,7 @@ func (c *Coordinator) runShellPlain(shellRef ObjectEntry) {
 // `shellContext` to the Shell objid.  workspace.eval: reads this and
 // runs every line with selfOverride set to the Shell.
 func setWorkspaceShellContext(ws ObjectEntry, shellObjID string) error {
-	reply, err := sendNATSCall(ws.Subject, "setVar:to:", []Value{StrVal("shellContext"), ObjVal(shellObjID)}, 30*time.Second)
+	reply, err := sendBrokerCall(ws.Subject, "setVar:to:", []Value{StrVal("shellContext"), ObjVal(shellObjID)}, 30*time.Second)
 	if err != nil {
 		return err
 	}
@@ -793,7 +804,7 @@ func longestCommonPrefix(ss []string) string {
 // add a history entry per prompt — noisy and wrong (the user didn't
 // type `pwd`).
 func shellCwdHint(shell ObjectEntry) string {
-	reply, err := sendNATSCall(shell.Subject, "getVar:", []Value{StrVal("cwd")}, 3*time.Second)
+	reply, err := sendBrokerCall(shell.Subject, "getVar:", []Value{StrVal("cwd")}, 3*time.Second)
 	if err != nil {
 		return "?"
 	}
@@ -805,6 +816,7 @@ func shellCwdHint(shell ObjectEntry) string {
 
 type localChild struct {
 	id   string
+	pid  int
 	done chan error
 }
 
@@ -820,7 +832,7 @@ func (c *Coordinator) shutdownLocalChildren(timeout time.Duration) {
 	c.children = make(map[string]*localChild)
 	c.childrenMu.Unlock()
 	for _, child := range children {
-		_, _ = sendNATSCall(natsSubjectForObject(child.id), "__shutdown", nil, 2*time.Second)
+		_, _ = sendBrokerCall(brokerSubjectForObject(child.id), "__shutdown", nil, 2*time.Second)
 	}
 	deadline := time.Now().Add(timeout)
 	for _, child := range children {
@@ -844,6 +856,13 @@ func (c *Coordinator) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	c.register(req)
+	w.WriteHeader(http.StatusOK)
+}
+
+// register adds an object to the registry and wakes a coordinator spawn
+// waiting for it.  Objects register over HTTP or over the broker.
+func (c *Coordinator) register(req RegisterRequest) {
 	entry := &ObjectEntry{
 		ID:        req.ObjectID,
 		Subject:   req.Subject,
@@ -866,7 +885,6 @@ func (c *Coordinator) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logInfo("[coordinator] registered %s (%s) at %s\n", req.ObjectID, req.ClassName, req.Subject)
-	w.WriteHeader(http.StatusOK)
 }
 
 func (c *Coordinator) handleSpawnFailed(w http.ResponseWriter, r *http.Request) {
@@ -907,6 +925,13 @@ func (c *Coordinator) handleDeregister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Coordinator) handleRegistry(w http.ResponseWriter, r *http.Request) {
+	if id := r.URL.Query().Get("id"); id != "" {
+		// One entry, or none: a worker waiting for a spawn polls this, and the
+		// full registry can be large to send every 100 ms across a slow link.
+		json.NewEncoder(w).Encode(HeartbeatResponse{Registry: c.registryEntry(id)})
+		return
+	} else {
+	}
 	c.mu.RLock()
 	entries := make([]ObjectEntry, 0, len(c.registry))
 	for _, e := range c.registry {
@@ -1038,11 +1063,38 @@ func (c *Coordinator) spawnRequest(req SpawnRequest) (SpawnResponse, error) {
 	defer func() {
 		c.recordSpawnLatency(start, err)
 	}()
-	worker := c.reserveWorker()
-	if worker != nil {
-		defer c.releaseWorker(worker.ID)
+	tried := map[string]bool{}
+	full := 0
+	for worker := c.reserveWorkerFor(req.PreferWorker, tried); worker != nil; worker = c.reserveWorkerFor(req.PreferWorker, tried) {
+		tried[worker.ID] = true
 		resp, err = c.spawnOnWorker(worker, req)
-		return resp, err
+		c.releaseWorker(worker.ID)
+		c.setWorkerMemory(worker.ID, resp.Memory)
+		if errors.Is(err, errWorkerFull) {
+			full++
+			logInfo("[coordinator] worker %s has no room for %s; trying another worker: %v\n", worker.ID, req.ClassName, err)
+		} else if errors.Is(err, errWorkerUnreachable) && c.evictWorker(worker.ID) {
+			logInfo("[coordinator] evicted worker %s (%s) after a failed %s spawn; trying another worker: %v\n", worker.ID, worker.Address(), req.ClassName, err)
+		} else if errors.Is(err, errWorkerUnreachable) {
+			logInfo("[coordinator] worker %s (%s) unreachable for %s spawn; trying another worker: %v\n", worker.ID, worker.Address(), req.ClassName, err)
+		} else if err != nil {
+			return SpawnResponse{}, err
+		} else {
+			return resp, nil
+		}
+	}
+	if full > 0 {
+		// Spawning on the coordinator's machine would put the object where
+		// nobody measured room for it.
+		if full == len(tried) {
+			err = fmt.Errorf("no worker has memory for %s: all %d workers are below their minimum free memory", req.ClassName, full)
+		} else {
+			err = fmt.Errorf("no worker has memory for %s: %d of the %d workers are below their minimum free memory and the others cannot be reached", req.ClassName, full, len(tried))
+		}
+		return SpawnResponse{}, err
+	} else if len(tried) > 0 {
+		logInfo("[coordinator] no reachable worker for %s spawn after trying %d; spawning on the coordinator host\n", req.ClassName, len(tried))
+	} else {
 	}
 
 	resp, err = c.spawnLocalRequest(req)
@@ -1138,7 +1190,7 @@ func (c *Coordinator) spawnLocalRequest(req SpawnRequest) (SpawnResponse, error)
 		if err != nil {
 			return SpawnResponse{}, err
 		}
-		return SpawnResponse{ObjectID: id, Subject: natsSubjectForObject(id)}, nil
+		return SpawnResponse{ObjectID: id, Subject: brokerSubjectForObject(id)}, nil
 	case <-time.After(spawnTimeout()):
 		return SpawnResponse{}, fmt.Errorf("timeout waiting %s for %s object %s to register", spawnTimeout(), className, id)
 	}
@@ -1187,10 +1239,18 @@ func (c *Coordinator) spawnOnWorker(worker *WorkerEntry, req SpawnRequest) (Spaw
 		bundle, err := classBundleFromClassPath()
 		if err != nil { return SpawnResponse{}, fmt.Errorf("class source bundle: %w", err) } else { req.SourceBundle = bundle }
 	} else {}
+	if worker.SpawnSubject != "" {
+		resp, err := c.spawnOverBroker(worker, req)
+		if errors.Is(err, errSpawnTooLargeForBroker) && worker.Port > 0 {
+			logInfo("[coordinator] %v; sending it to worker %s over HTTP instead\n", err, worker.ID)
+		} else {
+			return resp, err
+		}
+	} else {}
 	body, _ := json.Marshal(req)
 	resp, err := rpcClient.Post(worker.URL()+"/spawn", "application/json", bytes.NewReader(body))
 	if err != nil {
-		return SpawnResponse{}, fmt.Errorf("worker %s unreachable: %w", worker.ID, err)
+		return SpawnResponse{}, fmt.Errorf("spawn %s on worker %s at %s: %w: %w", req.ClassName, worker.ID, worker.URL(), errWorkerUnreachable, err)
 	}
 	defer resp.Body.Close()
 
@@ -1198,10 +1258,20 @@ func (c *Coordinator) spawnOnWorker(worker *WorkerEntry, req SpawnRequest) (Spaw
 	if err := json.NewDecoder(resp.Body).Decode(&sr); err != nil {
 		return SpawnResponse{}, fmt.Errorf("worker %s spawn response decode error: %w", worker.ID, err)
 	}
-	if sr.Error != "" {
-		return SpawnResponse{}, fmt.Errorf("worker %s spawn error: %s", worker.ID, sr.Error)
+	return sr, workerSpawnError(worker.ID, sr)
+}
+
+// workerSpawnError is the error a worker's spawn reply carries, marked with
+// errWorkerFull when the worker refused for lack of memory.  The reply is
+// returned with it so its memory report still reaches the worker table.
+func workerSpawnError(workerID string, sr SpawnResponse) error {
+	if sr.Error == "" {
+		return nil
+	} else if sr.NoMemory {
+		return fmt.Errorf("worker %s spawn error: %s: %w", workerID, sr.Error, errWorkerFull)
+	} else {
+		return fmt.Errorf("worker %s spawn error: %s", workerID, sr.Error)
 	}
-	return sr, nil
 }
 
 // ---- Pulse-GC roots ----
@@ -1317,7 +1387,7 @@ func (c *Coordinator) loadRegistry() {
 		wg.Add(1)
 		go func(e ObjectEntry) {
 			defer wg.Done()
-			if _, err := sendNATSCall(e.Subject, "class", nil, 2*time.Second); err != nil {
+			if _, err := sendBrokerCall(e.Subject, "class", nil, 2*time.Second); err != nil {
 				return
 			}
 			live <- e
@@ -1384,7 +1454,7 @@ func (c *Coordinator) pulseRoot(id string, sweepID int64) {
 		c.removeRoot(id) // root has died; stop trying to wake it
 		return
 	}
-	_, err := sendNATSCall(entry.Subject, "pulse:", []Value{NumVal(float64(sweepID))}, 3*time.Second)
+	_, err := sendBrokerCall(entry.Subject, "pulse:", []Value{NumVal(float64(sweepID))}, 3*time.Second)
 	c.recordPulseLatency(start, err)
 }
 
@@ -1446,7 +1516,7 @@ func (c *Coordinator) stalePruneOne(id string) {
 		return // already gone (deregistered between snapshot and now)
 	}
 
-	if _, err := sendNATSCall(entry.Subject, "class", nil, 3*time.Second); err == nil {
+	if _, err := sendBrokerCall(entry.Subject, "class", nil, 3*time.Second); err == nil {
 		c.clearStaleFailure(id)
 		return // alive
 	}
@@ -1545,7 +1615,7 @@ func (c *Coordinator) handleEval(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSelfInspect serves GET /inspect on the coordinator's own HTTP server.
-// A query id inspects another object through its NATS mailbox.
+// A query id inspects another object through its broker mailbox.
 func (c *Coordinator) handleSelfInspect(w http.ResponseWriter, r *http.Request) {
 	if id := r.URL.Query().Get("id"); id != "" && id != coordinatorID {
 		c.writeObjectInspect(w, id)
@@ -1688,7 +1758,7 @@ func (c *Coordinator) sendObjectID(id string, method string, args []Value, timeo
 	if !ok {
 		return ReplyRequest{}, fmt.Errorf("object %s not found", id)
 	}
-	return sendNATSCall(entry.Subject, method, args, timeout)
+	return sendBrokerCall(entry.Subject, method, args, timeout)
 }
 
 // handleUI serves the web REPL interface.
@@ -1932,7 +2002,7 @@ func (c *Coordinator) coordBuildArray(pred func(*ObjectEntry) bool) Value {
 		return Nil
 	}
 	for _, id := range ids {
-		_, _ = sendNATSCall(arrResp.Subject, "add:", []Value{ObjVal(id)}, 30*time.Second)
+		_, _ = sendBrokerCall(arrResp.Subject, "add:", []Value{ObjVal(id)}, 30*time.Second)
 	}
 	return ObjVal(arrResp.ObjectID)
 }
@@ -1955,12 +2025,17 @@ func (c *Coordinator) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Reque
 	if entry, ok := c.workers[req.WorkerID]; ok {
 		entry.Host = req.Host
 		entry.Port = req.Port
+		entry.SpawnSubject = req.SpawnSubject
 		entry.LastSeen = time.Now()
+		if req.Memory != nil {
+			entry.Memory = req.Memory
+		} else {
+		}
 	} else {
 		c.workers[req.WorkerID] = &WorkerEntry{
-			ID: req.WorkerID, Host: req.Host, Port: req.Port, InFlightSpawns: 0, AssignedSpawns: 0, LastSeen: time.Now(),
+			ID: req.WorkerID, Host: req.Host, Port: req.Port, SpawnSubject: req.SpawnSubject, InFlightSpawns: 0, AssignedSpawns: 0, Memory: req.Memory, LastSeen: time.Now(),
 		}
-		logInfo("[coordinator] worker registered: %s at %s:%d\n", req.WorkerID, req.Host, req.Port)
+		logInfo("[coordinator] worker registered: %s at %s:%d, spawn subject %q\n", req.WorkerID, req.Host, req.Port, req.SpawnSubject)
 	}
 	c.workerMu.Unlock()
 

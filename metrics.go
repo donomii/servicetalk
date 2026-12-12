@@ -1,10 +1,11 @@
 package main
 
 import (
+	"errors"
 	"sync/atomic"
 	"time"
 
-	"github.com/nats-io/nats.go"
+	"smt/broker"
 )
 
 type runtimeCounterSet struct {
@@ -25,11 +26,11 @@ func runtimeMetricsSnapshot() RuntimeMetrics {
 	}
 }
 
-func recordNATSError(err error) {
+func recordBrokerError(err error) {
 	if err == nil {
 		return
 	}
-	if err == nats.ErrTimeout || err == nats.ErrNoResponders {
+	if errors.Is(err, broker.ErrTimeout) || errors.Is(err, broker.ErrNoResponders) || errors.Is(err, broker.ErrResponderGone) {
 		runtimeCounters.callTimeouts.Add(1)
 	}
 }

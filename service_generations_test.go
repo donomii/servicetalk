@@ -30,7 +30,7 @@ func serviceTestStatus(t *testing.T,base string) ServiceStatus {
 
 func serviceTestSetup(t *testing.T,dir string) string {
  t.Helper()
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  base:=startMCPTestCoordinator(t,broker.ClientURL(),dir)
  sourceTestEval(t,base,"service := Service new. service name: 'evaluation'")
  return base

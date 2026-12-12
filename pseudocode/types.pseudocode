@@ -39,3 +39,6 @@ Add ControlProperties (wire properties), ControlState (serialized properties/chi
 ServiceStatus and ServiceGeneration describe a stable route, generation history, source digest, state, activity/uncertainty counters and lifecycle timestamps. Historical target IDs are text; owned live targets are separately retained typed references.
 
 SessionRequest carries action, participantId, name, kind, binding, typed value, expectedRevision and note text. SessionResponse carries sessionId, selected participantId/workspaceId, participants, publications, activity, sequence and error. Participant records expose ID, name, kind, active and workspaceId. Publication records expose name, typed value, revision, author ID/name and presence, including deletion tombstones. Activity records expose sequence, participant ID/name, action, detail and UTC time. InteractionRequest/Result and ResultRequest optionally identify a participant; InteractionResult also returns workspaceId. MCPToolArguments include session fields.
+
+SpawnRequest optionally names preferWorker, the worker ID that should host the object while it is registered.
+WorkerHeartbeatRequest and WorkerEntry optionally carry spawnSubject, the NATS subject the worker takes spawn requests on; port is 0 for a worker without a listener.

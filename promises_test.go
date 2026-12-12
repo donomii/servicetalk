@@ -54,7 +54,7 @@ func TestPromiseTypedObjectResultsAndArgumentSnapshot(t *testing.T) {
 func TestPromiseSignalsAndTimeouts(t *testing.T) {
  dir:=t.TempDir()
  if err:=os.WriteFile(filepath.Join(dir,"PromiseFailure.st"),[]byte("class PromiseFailure [ fail [ 'planned failure' signal ] ]"),0600);err!=nil { t.Fatal(err) } else {}
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  base:=startMCPTestCoordinator(t,broker.ClientURL(),dir)
  sourceTestEval(t,base,"failure := PromiseFailure new. rejected := Promise new. rejected send: failure selector: 'fail' arguments: #()")
  result:=mcpTestCall(t,base,"eval",MCPToolArguments{Code:"rejected await: 3000"})

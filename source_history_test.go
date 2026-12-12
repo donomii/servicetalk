@@ -30,7 +30,7 @@ func TestSourceHistoryGitAndCoexistingDefinitions(t *testing.T) {
  for name,content:=range map[string]string{"Versioned.st":original,"Unrelated.txt":"before"} {
   if err:=os.WriteFile(filepath.Join(dir,name),[]byte(content),0600);err!=nil { t.Fatal(err) } else {}
  }
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  base:=startMCPTestCoordinator(t,broker.ClientURL(),dir)
  sourceTestEval(t,base,"testGit := Git new. testGit directory: "+smalltalkString(dir)+". testGit checked: #('init'). testGit checked: #('config' 'user.name' 'ServiceTalk Test'). testGit checked: #('config' 'user.email' 'test@example.invalid'). testGit add: #('Versioned.st' 'Unrelated.txt'). testGit commit: 'Initial version'")
  read:=sourceTestRequest(t,base,SourceRequest{Action:"read",Class:"Versioned"})

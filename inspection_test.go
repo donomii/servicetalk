@@ -19,7 +19,7 @@ func TestMCPInspectionShowsLiveCallsAndWaits(t *testing.T) {
 		fmt.Fprint(w, "response")
 	}))
 	t.Cleanup(httpServer.Close)
-	srv := startNATSTestServerOnPort(t, -1)
+	srv := startBrokerTestServerOnPort(t, -1)
 	t.Cleanup(srv.Shutdown)
 	base := startMCPTestCoordinator(t, srv.ClientURL(), t.TempDir())
 	setup := mcpTestCall(t, base, "eval", MCPToolArguments{Code: "client := HttpClient new"})

@@ -117,6 +117,7 @@ type SpawnRequest struct {
 	PulseTimeoutSecs int           `json:"pulseTimeoutSecs,omitempty"` // pulse-GC timeout override
 	AutoInit         bool          `json:"autoInit,omitempty"`         // call initialize on startup
 	SourceBundle     *SourceBundle `json:"sourceBundle,omitempty"`     // class source cache for remote workers
+	PreferWorker     string        `json:"preferWorker,omitempty"`     // worker ID to place the object on while that worker is registered (blocks follow their parent)
 }
 
 type SourceBundle struct {
@@ -180,6 +181,8 @@ type SpawnResponse struct {
 	ObjectID string `json:"objectId,omitempty"`
 	Subject  string `json:"subject,omitempty"`
 	Error    string `json:"error,omitempty"`
+	NoMemory bool          `json:"noMemory,omitempty"` // the worker refused: it is below its minimum free memory
+	Memory   *MemoryReport `json:"memory,omitempty"`   // the worker's memory when it took the request
 }
 
 // WorkerEntry is a registry record for a connected worker node.
@@ -187,8 +190,10 @@ type WorkerEntry struct {
 	ID             string    `json:"id"`
 	Host           string    `json:"host"`
 	Port           int       `json:"port"`
+	SpawnSubject   string    `json:"spawnSubject,omitempty"` // broker subject taking spawn requests; empty for an HTTP-only worker
 	InFlightSpawns int       `json:"inFlightSpawns"`
 	AssignedSpawns uint64    `json:"assignedSpawns"`
+	Memory         *MemoryReport `json:"memory,omitempty"` // latest report; nil from a worker that sends none
 	LastSeen       time.Time `json:"-"`
 }
 
@@ -205,6 +210,8 @@ type WorkerHeartbeatRequest struct {
 	WorkerID string `json:"workerId"`
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
+	SpawnSubject string `json:"spawnSubject,omitempty"` // broker subject on which the worker takes spawn requests; Port is 0 when the worker has no HTTP listener
+	Memory       *MemoryReport `json:"memory,omitempty"`
 }
 
 // RegistryResponse carries the full live-object registry.

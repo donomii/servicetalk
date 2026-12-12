@@ -11,7 +11,7 @@ import (
 )
 
 func TestMCPWorkerCrashDoesNotKillReachableObjectProcesses(t *testing.T) {
-	srv := startNATSTestServerOnPort(t, -1)
+	srv := startBrokerTestServerOnPort(t, -1)
 	t.Cleanup(srv.Shutdown)
 	base := startMCPTestCoordinator(t, srv.ClientURL(), t.TempDir())
 	objects := mcpTestCall(t, base, "objects", MCPToolArguments{})
@@ -25,7 +25,7 @@ func TestMCPWorkerCrashDoesNotKillReachableObjectProcesses(t *testing.T) {
 	bin, _ := os.Executable()
 	port := freePort(t)
 	cmd := exec.Command(bin, "worker", "--coordinator", base, "--host", "127.0.0.1", "--port", strconv.Itoa(port), "--verbose=false")
-	cmd.Env = append(os.Environ(), "SMT_EMBED_NATS=", natsURLVar+"="+srv.ClientURL(), natsClusterVar+"="+cluster)
+	cmd.Env = append(os.Environ(), "SMT_EMBED_BROKER=", brokerURLVar+"="+srv.ClientURL(), brokerClusterVar+"="+cluster)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

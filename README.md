@@ -1,7 +1,8 @@
 # servicetalk — Distributed Smalltalk
 
-Each Smalltalk object is an independent OS process with a NATS mailbox.
-Message passing is NATS request/reply using object IDs as subjects.
+Each Smalltalk object is an independent OS process with a mailbox on the
+ServiceTalk broker (`smt broker`).  Message passing is request/reply through
+the broker, using object IDs as subjects.
 The coordinator handles the registry, spawning, and transcript output.
 
 ```
@@ -13,27 +14,41 @@ The coordinator handles the registry, spawning, and transcript output.
 
 ## Run and debug
 
-ServiceTalk uses NATS for object method calls.  Start a NATS server
-first, or set `SMT_NATS_URL` to an existing broker:
+ServiceTalk sends object method calls through its own broker.  Start one
+first, or set `SMT_BROKER_URL` to an existing broker (`SMT_EMBED_BROKER=1`
+starts one inside the process instead):
 
 ```fish
-docker run --rm -p 4222:4222 nats:2
-set -x SMT_NATS_URL nats://127.0.0.1:4222
+./smt broker --listen 127.0.0.1:4280 &
+set -x SMT_BROKER_URL smt://127.0.0.1:4280
 set -x SMT_CLUSTER default
 ./smt coordinator --main ""
 ```
 
-NATS settings:
+`smt broker` flags: `--listen host:port`; `--token-file FILE` (else
+`SMT_BROKER_TOKEN`), the token every client must present, given in the URL as
+`smt://TOKEN@host:port`; `--upstream smt://host:port` to link to another
+broker; `--trace` (SIGUSR1 toggles it) to log every message.  A linked broker
+delivers locally what it can and sends the rest upstream, and mirrors its
+subscriptions upstream so the upstream sends it their messages.
+
+Every request gets an answer.  With nobody subscribed to the subject the
+broker answers "no responders" at once.  When the connection holding a
+request closes before replying, the broker answers "responder gone" at once.
+A linked broker that is sent a request for a subscriber that has just gone
+answers "no responders" back up the link.
+
+Broker settings:
 
 | Setting | Default | Use |
 |---------|---------|-----|
-| `SMT_NATS_URL` | `nats://127.0.0.1:4222` | Broker URL for all object method calls. |
-| `SMT_CLUSTER` | `default` | Subject namespace. Use a different value for every cluster sharing one NATS broker; non-alphanumeric characters become `_`. |
-| `SMT_NATS_STARTUP_TIMEOUT_MS` | `60000` | How long startup retries the initial broker connection before failing. |
-| `SMT_SPAWN_TIMEOUT_MS` | `75000` | How long the coordinator/worker waits for a spawned object to register. Keep this longer than NATS startup timeout. |
+| `SMT_BROKER_URL` | `smt://127.0.0.1:4280` | Broker URL for all object method calls. |
+| `SMT_CLUSTER` | `default` | Subject namespace. Use a different value for every cluster sharing one broker; non-alphanumeric characters become `_`. |
+| `SMT_BROKER_STARTUP_TIMEOUT_MS` | `60000` | How long startup retries the initial broker connection before failing. |
+| `SMT_SPAWN_TIMEOUT_MS` | `75000` | How long the coordinator/worker waits for a spawned object to register. Keep this longer than the broker startup timeout. |
 | `SMT_MAILBOX_SIZE` | `1024` | Normal per-object FIFO depth. Calls beyond this return a mailbox-full signal instead of blocking. |
 | `SMT_CONTROL_MAILBOX_SIZE` | `128` | Per-object control FIFO depth for `pulse:`, `class`, inspect, metrics, and `free`. |
-| `SMT_NATS_MAX_CALL_BYTES` | `1048576` | Maximum encoded method-call request size sent through NATS. Keep this aligned with the broker's `max_payload`. |
+| `SMT_BROKER_MAX_CALL_BYTES` | `1048576` | Maximum encoded method-call request size sent through the broker. The broker itself accepts frames up to 64 MiB. |
 | `SMT_INTERNAL_HTTP_MAX_BYTES` | `335544320` | Maximum body size for coordinator/worker internal HTTP JSON endpoints, including worker spawn requests with source bundles. |
 | `SMT_SOURCE_BUNDLE_MAX_BYTES` | `268435456` | Maximum total bytes in the source bundle sent to a worker. Raise this for large foreign-class projects. |
 | `SMT_SOURCE_BUNDLE_MAX_FILES` | `10000` | Maximum file count in the source bundle sent to a worker. Raise this for source-heavy bundles. |
@@ -52,9 +67,9 @@ The web UI has:
 - a Live Objects table,
 - object inspection for variables and methods.
 
-Objects do not allocate TCP ports.  Each object registers a NATS subject
+Objects do not allocate TCP ports.  Each object registers a broker subject
 like `smt.<cluster>.obj.<object-id>.call`; all method calls go through
-NATS request/reply.  The coordinator keeps HTTP for users and debugging.
+broker request/reply.  The coordinator keeps HTTP for users and debugging.
 Each object processes incoming method calls through a FIFO mailbox; a
 call chain may re-enter the same object to avoid self-call deadlocks.
 
@@ -69,13 +84,13 @@ GET  /object/<id>/ping          liveness check
 GET  /metrics                   runtime counters, spawn/pulse latency, object queue depths
 ```
 
-NATS transport benchmark:
+Broker transport benchmark (the benchmark names predate the broker):
 
 ```fish
 go test -run '^$' -bench '^BenchmarkNATSTraffic' -benchtime=1s -count=1
 ```
 
-This starts an embedded NATS server and measures small method calls,
+This starts an in-process broker and measures small method calls,
 fan-out across many objects, pulse traffic, latency percentiles,
 message rate, queue depth, fd count when available, and a 64 KiB
 payload round trip.
@@ -698,7 +713,7 @@ with `b free`.
 
 - **Coordinator** (port 8000 by default): registry, spawning,
   transcript, root-set, pulse driver.
-- **Objects** do not listen on TCP ports.  Each object registers a NATS
+- **Objects** do not listen on TCP ports.  Each object registers a broker
   subject like `smt.<cluster>.obj.<object-id>.call`.
 - **Objects process calls through FIFO mailboxes.**  Normal calls use
   `SMT_MAILBOX_SIZE`; control calls (`pulse:`, `class`, inspection,
@@ -844,7 +859,7 @@ coordinator allObjects.                  "→ Array of all live object IDs"
 coordinator objectsOfClass: 'Counter'.   "→ Array of Counter IDs"
 coordinator objectAt: 'Counter'.         "→ first Counter ID, or nil"
 coordinator classNameOf: anId.           "→ class name string, or nil"
-coordinator subjectOf: anId.             "→ NATS subject string"
+coordinator subjectOf: anId.             "→ broker subject string"
 coordinator size.                        "→ count of live objects"
 coordinator includesObject: anId.        "→ bool"
 coordinator spawn: 'Counter'.            "→ new Counter ID (no initialize)"
@@ -1727,7 +1742,7 @@ Reproduced (with placeholders filled in) into the bundle as
 - **Worker Deployment**, `replicas: N`.  Each worker pod advertises
   `SMT_HOST = status.podIP` via the downward API, so the coordinator
   can reach back to it for spawn requests.  Object method calls go
-  through NATS subjects, not worker pod object ports.
+  through broker subjects, not worker pod object ports.
 
 ### Scaling, accessing, tearing down
 

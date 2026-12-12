@@ -9,7 +9,7 @@ import (
 )
 
 func TestGenerationBundleConcurrentFirstPublication(t *testing.T) {
- t.Setenv("XDG_CACHE_HOME",t.TempDir())
+ isolateUserCache(t)
  files:=[]SourceBundleFile{{Path:"Fresh.st",Data:[]byte("class Fresh [ value [ ^ 42 ] ]")},{Path:"Helper.st",Data:[]byte("class Helper [ value [ ^ 7 ] ]")}}
  bundle:=&SourceBundle{Files:files,Digest:digestSourceBundle(files)}
  ready:=make(chan struct{});failures:=make(chan error,24);var group sync.WaitGroup
@@ -45,7 +45,7 @@ func TestServiceSubclassOverridesKeepMailboxOrdering(t *testing.T) {
 }
 
 type serviceTimeoutTransport struct {
- natsCoreTransport
+ brokerCoreTransport
  targetTimeout time.Duration
  unexpected bool
 }

@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	natsserver "github.com/nats-io/nats-server/v2/server"
 )
 
 // TestIntegrationEndToEnd boots a real coordinator (the test binary re-exec'd
@@ -31,20 +29,8 @@ func TestIntegrationEndToEnd(t *testing.T) {
 		t.Fatalf("os.Executable: %v", err)
 	}
 	port := freePort(t)
-	natsSrv, err := natsserver.NewServer(&natsserver.Options{
-		Host:   "127.0.0.1",
-		Port:   -1,
-		NoLog:  true,
-		NoSigs: true,
-	})
-	if err != nil {
-		t.Fatalf("start NATS: %v", err)
-	}
-	go natsSrv.Start()
-	if !natsSrv.ReadyForConnections(10 * time.Second) {
-		t.Fatal("NATS server did not become ready")
-	}
-	defer natsSrv.Shutdown()
+	brokerSrv := startBrokerTestServerOnPort(t, -1)
+	defer brokerSrv.Shutdown()
 
 	cmd := exec.Command(bin,
 		"coordinator",
@@ -52,7 +38,7 @@ func TestIntegrationEndToEnd(t *testing.T) {
 		"--main", "",
 		"--verbose=false",
 	)
-	cmd.Env = append(os.Environ(), natsURLVar+"="+natsSrv.ClientURL())
+	cmd.Env = append(os.Environ(), brokerURLVar+"="+brokerSrv.ClientURL())
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -170,20 +156,8 @@ func TestIntegrationCoordinatorWorkerSpawn(t *testing.T) {
 	}
 	coordPort := freePort(t)
 	workerPort := freePort(t)
-	natsSrv, err := natsserver.NewServer(&natsserver.Options{
-		Host:   "127.0.0.1",
-		Port:   -1,
-		NoLog:  true,
-		NoSigs: true,
-	})
-	if err != nil {
-		t.Fatalf("start NATS: %v", err)
-	}
-	go natsSrv.Start()
-	if !natsSrv.ReadyForConnections(10 * time.Second) {
-		t.Fatal("NATS server did not become ready")
-	}
-	defer natsSrv.Shutdown()
+	brokerSrv := startBrokerTestServerOnPort(t, -1)
+	defer brokerSrv.Shutdown()
 
 	coordCmd := exec.Command(bin,
 		"coordinator",
@@ -191,7 +165,7 @@ func TestIntegrationCoordinatorWorkerSpawn(t *testing.T) {
 		"--main", "",
 		"--verbose=false",
 	)
-	coordCmd.Env = append(os.Environ(), natsURLVar+"="+natsSrv.ClientURL())
+	coordCmd.Env = append(os.Environ(), brokerURLVar+"="+brokerSrv.ClientURL())
 	coordCmd.Stdout = os.Stderr
 	coordCmd.Stderr = os.Stderr
 	if err := coordCmd.Start(); err != nil {
@@ -214,7 +188,7 @@ func TestIntegrationCoordinatorWorkerSpawn(t *testing.T) {
 		"--port", strconv.Itoa(workerPort),
 		"--verbose=false",
 	)
-	workerCmd.Env = append(os.Environ(), natsURLVar+"="+natsSrv.ClientURL())
+	workerCmd.Env = append(os.Environ(), brokerURLVar+"="+brokerSrv.ClientURL())
 	workerCmd.Stdout = os.Stderr
 	workerCmd.Stderr = os.Stderr
 	if err := workerCmd.Start(); err != nil {

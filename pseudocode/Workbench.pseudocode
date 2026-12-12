@@ -1,9 +1,9 @@
-Workbench fields: definition, retained, examples.
-initialize/resetTools: validate and install default title and toolbar tools.
-definition: expose current JSON definition. definition: validates new tools and retains referenced objects before replacement.
-examples: lazily create the catalog and its ordinary example objects.
-addExampleTitle:description:source:check: create, configure, retain and return a RunnableExample.
-populateExamples: install demonstrations of counters, clones, prototypes, wiring, promises, signal recovery, process integration, receipt calculation, JSON record filtering, Shell file exploration and direct command execution.
-inspectorViews: expose editable tools definition and default restoration.
+parseWorkbench: validate title, tool identities, labels, supported actions and typed references; return definition.
+workbenchReferences: validate JSON and create a retained Array of target and argument objects.
+workbench: ensure a rooted ordinary Workbench and read its current definition.
+handleWorkbench: expose the live workbench identity and definition through GET.
+readExample: read editable text and scratch workspace identity from a live example.
+listExamples: traverse the workbench's owned example Array in order and describe each entry.
+handleExamples: expose catalog data through GET.
 
-Default tools include Services for preparing and promoting new service generations.
+Accept services and session as declarative tool actions.

@@ -30,21 +30,21 @@ func TestEscapedBlockKeepsLexicalOwnerReachable(t *testing.T) {
 }
 
 func TestBlockPulseReachesLexicalOwnerThroughNATS(t *testing.T) {
-	withNATSTestServer(t, func() {
+	withBrokerTestServer(t, func() {
 		owner := newTestObject("Owner")
 		owner.id = "lexical-owner"
 		block := newTestObject(BuiltinClassBlock)
 		block.id = "escaped-block"
 		block.blockDef = &BlockDef{ParentID: owner.id}
-		block.registry.Store(owner.id, ObjectEntry{ID: owner.id, Subject: natsSubjectForObject(owner.id)})
-		if err := owner.startNATSReceiver(); err != nil {
+		block.registry.Store(owner.id, ObjectEntry{ID: owner.id, Subject: brokerSubjectForObject(owner.id)})
+		if err := owner.startBrokerReceiver(); err != nil {
 			t.Fatal(err)
 		}
-		if err := block.startNATSReceiver(); err != nil {
+		if err := block.startBrokerReceiver(); err != nil {
 			t.Fatal(err)
 		}
 		sweep := time.Now().UnixMilli()
-		if _, err := sendNATSCall(natsSubjectForObject(block.id), "pulse:", []Value{NumVal(float64(sweep))}, time.Second); err != nil {
+		if _, err := sendBrokerCall(brokerSubjectForObject(block.id), "pulse:", []Value{NumVal(float64(sweep))}, time.Second); err != nil {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(time.Second)

@@ -52,7 +52,7 @@ func TestWiringRecoveryDoesNotRepeatSuccessfulNodes(t *testing.T) {
  dir:=t.TempDir()
  source:="class WireGate [ | allowed total | initialize [ allowed := false. total := 0 ] prepare [ total := total + 1. ^ total ] accept: value [ ^ allowed ifTrue: [ value ] ifFalse: [ 'gate closed' signal ] ] enable [ allowed := true ] count [ ^ total ] ]"
  if err:=os.WriteFile(filepath.Join(dir,"WireGate.st"),[]byte(source),0600);err!=nil { t.Fatal(err) } else {}
- broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ broker:=startBrokerTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
  base:=startMCPTestCoordinator(t,broker.ClientURL(),dir)
  gate:=testInteraction(t,base,InteractionRequest{Kind:"eval",Code:"gate := WireGate new. gate"})
  sourceTestEval(t,base,"graph := Wiring new")

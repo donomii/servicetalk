@@ -43,7 +43,7 @@ caught' check: 'caught ifFalse: [ ''The handler did not run'' signal ]'.
         self addExampleTitle: 'Run an external tool' description: 'Start the Go tool with explicit arguments, then inspect the returned Process for its command, output and exit status.' source: 'tool := Process new.
 tool start: ''go'' args: #(''version'') cwd: ''.''.
 tool wait.
-tool' check: '(tool exitCode = 0) ifFalse: [ tool output signal ]'.
+tool' check: '(tool exitCode = 0) ifFalse: [ (''go version did not succeed on this host. Exit code: '' , tool exitCode printString , ''. Start error: '' , tool error printString , ''. Output: '' , tool output printString) signal ]'.
         self addExampleTitle: 'Calculate a receipt' description: 'Transform prices, total them, and add tax. Change a price or tax rate and run again.' source: 'prices := #(4 6 10).
 subtotal := prices inject: 0 into: [ :sum :price | sum + price ].
 tax := subtotal * 0.1.
@@ -56,7 +56,7 @@ files := shell ls select: [ :name | (name endsWith: ''.st'') or: [ name endsWith
 files' check: '(files size > 0) ifFalse: [ ''Expected Smalltalk source files in the starting directory'' signal ]'.
         self addExampleTitle: 'Run a command with Shell' description: 'Run the Go tool with explicit arguments. Inspect the returned Process to read output, errors, directory and exit status; shell jobs retains it.' source: 'shell := Shell new.
 job := shell run: ''go'' args: #(''version'').
-job' check: '(job exitCode = 0) ifFalse: [ job output signal ]. (job stdout includes: ''go version'') ifFalse: [ ''Expected the Go version'' signal ]'.
+job' check: '(job exitCode = 0) ifFalse: [ (''go version did not succeed on this host. Exit code: '' , job exitCode printString , ''. Start error: '' , job error printString , ''. Output: '' , job output printString) signal ]. (job stdout includes: ''go version'') ifFalse: [ ''Expected the Go version'' signal ]'.
         ^ self
     ]
     inspectorViews [ ^ '{"views":[{"id":"workbench","title":"Workbench","body":{"kind":"column","children":[{"kind":"textarea","label":"Tools definition","getter":"definition","setter":"definition:","type":"string"},{"kind":"action","text":"Restore default tools","method":"resetTools","refresh":true}]}}]}' ]

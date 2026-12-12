@@ -68,19 +68,25 @@ restart.  Still in-memory by default; not an HA story (coordinator
 downtime still fails registry lookups).  See README "Registry
 persistence".
 
-## NATS transport
+## Broker transport
 
 ✅ First pass shipped.  Object processes no longer own HTTP listeners or
 TCP ports.  Each object subscribes to `smt.<cluster>.obj.<object-id>.call`,
-and all method calls use NATS Core request/reply.  Registry entries carry
+and all method calls use broker request/reply.  Registry entries carry
 `{object id, class, subject}` instead of `{host, port}`.  Object-side
 dispatch is FIFO with a separate control lane, same-chain reentrant calls,
-mailbox-full rejection, and startup retries the initial NATS connection
+mailbox-full rejection, and startup retries the initial broker connection
 before failing.
 
-For self-contained local runs and test launchers, `SMT_EMBED_NATS=1` starts a
+✅ The broker is ServiceTalk's own (`broker/`, run as `smt broker`); NATS is
+gone.  It answers "responder gone" for a request whose holder disconnects,
+and a linked broker answers "no responders" back up its link for a
+subscriber that has just gone, so no request waits out its timeout because
+a process died.
+
+For self-contained local runs and test launchers, `SMT_EMBED_BROKER=1` starts a
 loopback-only broker inside the coordinator and supplies its generated URL to
-child objects.  The default remains external `nats://127.0.0.1:4222`; the
+child objects.  The default remains external `smt://127.0.0.1:4280`; the
 embedded broker stops when a one-shot command exits.
 
 One-shot and HTTP evaluations default to a 30,000 millisecond workspace
@@ -94,7 +100,7 @@ for applications, while local suites can avoid collisions without probing.
 Shipped followups:
 
 - **Coordinator + worker smoke test.**  `TestIntegrationCoordinatorWorkerSpawn`
-  starts embedded NATS, a coordinator process, and a worker process; waits for
+  starts an embedded broker, a coordinator process, and a worker process; waits for
   worker registration; then evaluates code through remote worker spawn.
 - **Worker placement.**  The coordinator now reserves workers by lowest
   in-flight spawn count, then lowest assignment count, then worker id.  This
@@ -107,8 +113,8 @@ Shipped followups:
   digest mismatches, more than `SMT_SOURCE_BUNDLE_MAX_FILES` files, or more
   than `SMT_SOURCE_BUNDLE_MAX_BYTES` total bytes.
 - **Request-size guardrails.**  Coordinator/worker internal HTTP endpoints
-  enforce `SMT_INTERNAL_HTTP_MAX_BYTES`; outbound NATS method calls enforce
-  `SMT_NATS_MAX_CALL_BYTES` before contacting the broker.
+  enforce `SMT_INTERNAL_HTTP_MAX_BYTES`; outbound broker method calls enforce
+  `SMT_BROKER_MAX_CALL_BYTES` before contacting the broker.
 
 Shipped followups:
 
@@ -116,7 +122,7 @@ Shipped followups:
   p50/p99 latency samples, message rate, queue depths, CPU count, fd count
   where the OS exposes it, large payloads, and broker restart recovery.
 - **Transport interface.**  Object call routing now goes through a small
-  `objectTransport` interface; NATS Core remains the only implementation.
+  `objectTransport` interface; the broker client is the only implementation.
 
 ## Program packaging / distribution
 

@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -20,8 +22,11 @@ type Worker struct {
 	host           string
 	port           int
 	coordinatorURL string
+	spawnSubject   string // broker subject this worker takes spawns on; empty when the broker was unavailable at start
 	childrenMu     sync.Mutex
 	children       map[string]*localChild
+	ready          sync.Map // object id -> chan struct{}, for spawns waiting on the new process's ready signal
+	memory         *workerMemory // memory settings; nil skips memory checks
 }
 
 func (w *Worker) newHTTPHandler(token string) http.Handler {
@@ -34,14 +39,53 @@ func (w *Worker) newHTTPHandler(token string) http.Handler {
 	return wrapHTTPHandler(mux, token)
 }
 
-func runWorker(coordinatorURL, host, bind string, port int) {
+// runWorker starts a worker.  It takes spawns on its broker spawn subject and,
+// when listen is set, also over HTTP.  With listen unset the worker opens no
+// port at all and needs the broker.
+func runWorker(coordinatorURL, host, bind string, port int, listen bool, memory *workerMemory) {
+	w := &Worker{
+		id:             newUUID(),
+		coordinatorURL: coordinatorURL,
+		children:       make(map[string]*localChild),
+		memory:         memory,
+	}
+	if err := w.serveSpawnsOverBroker(); err != nil && listen {
+		logInfo("[worker %s] spawn requests over HTTP only; the broker spawn subject is unavailable: %v\n", w.id, err)
+	} else if err != nil {
+		fatalf("worker: --no-listen takes spawn requests only over the broker, and the broker is unavailable: %v", err)
+	} else {
+	}
+	if listen {
+		w.listenHTTP(host, bind, port)
+	} else {
+		if host == "" {
+			host = localHostname()
+		} else {
+		}
+		w.host = host
+		logInfo("[worker %s] no listener; spawn requests on broker subject %s, object transport %s\n", w.id, w.spawnSubject, brokerURLForLog())
+	}
+
+	go w.stopOnSignal()
+	w.sendHeartbeat() // immediate, so the coordinator can route to us without waiting a tick
+	go w.heartbeatLoop()
+	if report := w.memoryReport(); report != nil {
+		logInfo("[worker %s] memory: %d MB free for objects (%d MB available of %d MB, %d MB reserved, limit %d MB), refuses spawns below %d MB free\n", w.id, report.FreeMB, report.AvailableMB, report.TotalMB, report.ReserveMB, report.LimitMB, report.MinFreeMB)
+		go w.memoryLoop()
+	} else {
+	}
+
+	select {} // block forever
+}
+
+// listenHTTP serves /spawn, /shutdown and /ping and sets the advertised host and port.
+func (w *Worker) listenHTTP(host, bind string, port int) {
 	bindHost, address := resolveListenAddr(bind, port)
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		fatalf("worker: listen on %s: %v", address, err)
 	}
 	port = listener.Addr().(*net.TCPAddr).Port
-	defer listener.Close()
 
 	if host == "" {
 		if isLoopbackHost(bindHost) {
@@ -54,13 +98,8 @@ func runWorker(coordinatorURL, host, bind string, port int) {
 	token := authToken()
 	warnIfUnauthenticatedNonLoopback("worker", bindHost, token)
 
-	w := &Worker{
-		id:             newUUID(),
-		host:           host,
-		port:           port,
-		coordinatorURL: coordinatorURL,
-		children:       make(map[string]*localChild),
-	}
+	w.host = host
+	w.port = port
 
 	server := &http.Server{
 		Addr:              listener.Addr().String(),
@@ -77,12 +116,7 @@ func runWorker(coordinatorURL, host, bind string, port int) {
 	}()
 	time.Sleep(100 * time.Millisecond)
 
-	logInfo("[worker %s] listening on %s (advertised %s:%d), object transport %s\n", w.id, listener.Addr().String(), host, port, natsURL())
-
-	w.sendHeartbeat() // immediate, so the coordinator can route to us without waiting a tick
-	go w.heartbeatLoop()
-
-	select {} // block forever
+	logInfo("[worker %s] listening on %s (advertised %s:%d), spawn subject %q, object transport %s\n", w.id, listener.Addr().String(), host, port, w.spawnSubject, brokerURLForLog())
 }
 
 func (w *Worker) handleShutdown(rw http.ResponseWriter, r *http.Request) {
@@ -109,7 +143,7 @@ func (w *Worker) handleShutdown(rw http.ResponseWriter, r *http.Request) {
 // registers us, later beats keep us live, and any beat after a coordinator
 // restart re-creates our entry.
 func (w *Worker) sendHeartbeat() {
-	req := WorkerHeartbeatRequest{WorkerID: w.id, Host: w.host, Port: w.port}
+	req := WorkerHeartbeatRequest{WorkerID: w.id, Host: w.host, Port: w.port, SpawnSubject: w.spawnSubject, Memory: w.memoryReport()}
 	body, _ := json.Marshal(req)
 	resp, err := rpcClient.Post(w.coordinatorURL+"/worker-heartbeat", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -139,13 +173,27 @@ func (w *Worker) handleSpawn(rw http.ResponseWriter, r *http.Request) {
 
 	resp, err := w.spawnLocal(req)
 	if err != nil {
-		json.NewEncoder(rw).Encode(SpawnResponse{Error: err.Error()})
-		return
+		resp.Error = err.Error()
+	} else {
 	}
 	json.NewEncoder(rw).Encode(resp)
 }
 
+// spawnLocal starts the object unless the worker is below its minimum free
+// memory.  The reply carries the memory measured before the spawn, and
+// NoMemory when the worker refused.
 func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
+	memory, err := w.admitSpawn(req.ClassName)
+	if err != nil {
+		return SpawnResponse{NoMemory: true, Memory: memory}, err
+	} else {
+	}
+	resp, err := w.startLocal(req)
+	resp.Memory = memory
+	return resp, err
+}
+
+func (w *Worker) startLocal(req SpawnRequest) (SpawnResponse, error) {
 	id := newUUID()
 
 	bin, err := os.Executable()
@@ -201,13 +249,20 @@ func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
 		defer os.Remove(file)
 		cmd.Args = append(cmd.Args, "--snapshot", file)
 	} else {}
+	ready := make(chan struct{}, 1)
+	w.ready.Store(id, ready)
+	defer w.ready.Delete(id)
 	cmd.Env = append(spawnSourceEnvironment(req.SourceBundle, paths), "SMT_WORKER_ID="+w.id)
+	// Own process group: a hangup or Ctrl-C aimed at the worker's terminal,
+	// screen or ssh session must not take its objects with it.  Objects live
+	// while the coordinator pulses them; /shutdown still stops them on purpose.
+	configureJobGroup(cmd)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		return SpawnResponse{}, fmt.Errorf("failed to start %s: %w", req.ClassName, err)
 	}
-	child := &localChild{id: id, done: make(chan error, 1)}
+	child := &localChild{id: id, pid: cmd.Process.Pid, done: make(chan error, 1)}
 	w.childrenMu.Lock()
 	w.children[id] = child
 	w.childrenMu.Unlock()
@@ -221,12 +276,11 @@ func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
 		child.done <- err
 	}()
 
-	// Wait for the object to appear in the coordinator registry
-	if err := w.waitForRegistration(id, spawnTimeout()); err != nil {
+	if err := w.waitForRegistration(id, ready, child.done, spawnTimeout()); err != nil {
 		return SpawnResponse{}, err
 	}
 
-	return SpawnResponse{ObjectID: id, Subject: natsSubjectForObject(id)}, nil
+	return SpawnResponse{ObjectID: id, Subject: brokerSubjectForObject(id)}, nil
 }
 
 func (w *Worker) shutdownLocalChildren(timeout time.Duration) {
@@ -238,7 +292,7 @@ func (w *Worker) shutdownLocalChildren(timeout time.Duration) {
 	w.children = make(map[string]*localChild)
 	w.childrenMu.Unlock()
 	for _, child := range children {
-		_, _ = sendNATSCall(natsSubjectForObject(child.id), "__shutdown", nil, 2*time.Second)
+		_, _ = sendBrokerCall(brokerSubjectForObject(child.id), "__shutdown", nil, 2*time.Second)
 	}
 	deadline := time.Now().Add(timeout)
 	for _, child := range children {
@@ -254,25 +308,58 @@ func (w *Worker) shutdownLocalChildren(timeout time.Duration) {
 	}
 }
 
-// waitForRegistration polls the coordinator registry until the object appears.
-func (w *Worker) waitForRegistration(objectID string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		resp, err := rpcClient.Get(w.coordinatorURL + "/registry")
-		if err != nil {
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		var hb HeartbeatResponse
-		json.NewDecoder(resp.Body).Decode(&hb)
-		resp.Body.Close()
-
-		for _, entry := range hb.Registry {
-			if entry.ID == objectID {
-				return nil
-			}
-		}
-		time.Sleep(100 * time.Millisecond)
+// waitForRegistration waits until the new process says it has registered, or
+// the coordinator's registry shows it, or the process exits.  The registry
+// poll is the fallback for a process whose ready signal cannot arrive (no
+// broker); with the broker it runs once a second instead of every 100 ms.
+func (w *Worker) waitForRegistration(objectID string, ready <-chan struct{}, exited <-chan error, timeout time.Duration) error {
+	interval := 100 * time.Millisecond
+	if w.spawnSubject != "" {
+		interval = time.Second
+	} else {
 	}
-	return fmt.Errorf("timeout waiting for %s to register with coordinator", objectID)
+	poll := time.NewTicker(interval)
+	defer poll.Stop()
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-ready:
+			return nil
+		case err := <-exited:
+			if err == nil {
+				err = errors.New("exit status 0")
+			} else {
+			}
+			return fmt.Errorf("object %s exited before it registered with the coordinator: %v", objectID, err)
+		case <-poll.C:
+			if w.registered(objectID) {
+				return nil
+			} else {
+			}
+		case <-deadline.C:
+			return fmt.Errorf("timeout waiting %s for %s to register with coordinator", timeout, objectID)
+		}
+	}
+}
+
+func (w *Worker) registered(objectID string) bool {
+	resp, err := rpcClient.Get(w.coordinatorURL + "/registry?id=" + url.QueryEscape(objectID))
+	if err != nil {
+		return false
+	} else {
+	}
+	defer resp.Body.Close()
+	var hb HeartbeatResponse
+	if err := json.NewDecoder(resp.Body).Decode(&hb); err != nil {
+		return false
+	} else {
+	}
+	for _, entry := range hb.Registry {
+		if entry.ID == objectID {
+			return true
+		} else {
+		}
+	}
+	return false
 }

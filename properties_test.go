@@ -17,7 +17,7 @@ func TestMCPComputedPropertiesAndSetterErrors(t *testing.T) {
 	} else {
 		// Run the example through the real process-based object runtime.
 	}
-	broker := startNATSTestServerOnPort(t, -1)
+	broker := startBrokerTestServerOnPort(t, -1)
 	t.Cleanup(broker.Shutdown)
 	base := startMCPTestCoordinator(t, broker.ClientURL(), dir)
 	for _, test := range []struct{ code, want string; failure bool }{

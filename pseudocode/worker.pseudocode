@@ -5,3 +5,15 @@ spawn worker-hosted object
 Serialize an incoming NativeSnapshot into a temporary file and pass --snapshot to the child before registration; clean up the file afterward.
 
 An explicit staged source bundle takes precedence over inherited SMT_PATH and normal source paths; propagate its directory to descendants as generation context.
+
+Start each object child in its own process group so signals aimed at the worker session do not end it.
+Wait for a spawned object by asking the coordinator for that object ID alone.
+
+runWorker(coordinator, host, bind, port, listen)
+    Subscribe to smt.<cluster>.worker.<id>.spawn. If NATS is unavailable: with listen, log and take spawns over HTTP only; without listen, exit with an error saying NATS is required.
+    With listen, serve /spawn, /shutdown and /ping and advertise the bound host and port. Without listen, open no port and advertise port 0.
+    On SIGTERM or interrupt, shut down local objects and exit. Any other death leaves the objects running.
+    Heartbeat every 5s with ID, host, port and spawn subject.
+answer NATS spawn request
+    Decode the SpawnRequest. Complete a digest-only source bundle from the local bundle cache, or fetch GET /source-bundle?digest= from the coordinator and check the files against the digest; reject a digest that is not hex.
+    Spawn as for HTTP and reply with SpawnResponse JSON, the error text in its error field on failure.

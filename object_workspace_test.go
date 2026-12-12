@@ -17,7 +17,7 @@ func TestObjectWorkspaceIsolationIdentityAndClosures(t *testing.T) {
   if err != nil { t.Fatal(err) } else {}
   if err := os.WriteFile(filepath.Join(dir,name),data,0600); err != nil { t.Fatal(err) } else {}
  }
- broker := startNATSTestServerOnPort(t,-1); t.Cleanup(broker.Shutdown)
+ broker := startBrokerTestServerOnPort(t,-1); t.Cleanup(broker.Shutdown)
  base := startMCPTestCoordinator(t,broker.ClientURL(),dir)
  created := mcpTestCall(t,base,"eval",MCPToolArguments{Code:"a := Thermometer new. b := Thermometer new"})
  if created.IsError { t.Fatalf("create: %+v",created) } else {}

@@ -2,3 +2,5 @@
 ForeignBridge retains an immutable child process handle for forced shutdown even while ordinary protocol dispatch holds its mutex.
 
 Forced retirement interrupts a busy foreign method with an explicit signal, including method and target identity.
+
+A foreign binary is up to date only when it is newer than its sources and was built for the target OS and architecture.

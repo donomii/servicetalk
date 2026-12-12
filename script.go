@@ -67,19 +67,19 @@ func scriptEnvironment() []string {
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		switch name {
-		case embedNATSVar, natsURLVar, natsClusterVar, "SMT_HOST", "SMT_REGISTRY_FILE":
+		case embedBrokerVar, brokerURLVar, brokerClusterVar, "SMT_HOST", "SMT_REGISTRY_FILE":
 		default:
 			env = append(env, entry)
 		}
 	}
-	return append(env, embedNATSVar+"=1", "SMT_HOST=127.0.0.1", natsClusterVar+"=script_"+newUUID())
+	return append(env, embedBrokerVar+"=1", "SMT_HOST=127.0.0.1", brokerClusterVar+"=script_"+newUUID())
 }
 
 func scriptTimeout() time.Duration {
 	// Each startup/evaluation phase is already bounded; cap their aggregate so
 	// a coordinator that fails to shut down cannot keep the script runner alive.
 	total := 10 * time.Second
-	for _, budget := range []time.Duration{natsStartupTimeout(), spawnTimeout(), evalTimeout()} {
+	for _, budget := range []time.Duration{brokerStartupTimeout(), spawnTimeout(), evalTimeout()} {
 		if budget >= 24*time.Hour-total {
 			return 24 * time.Hour
 		} else {

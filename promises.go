@@ -71,7 +71,7 @@ func (obj *ObjectServer) runPromise(entry ObjectEntry,method string,args []Value
  chain:=newUUID()
  finish:=obj.trackCall(newUUID(),chain,method,entry.ID,"waiting")
  defer finish()
- reply,err:=sendNATSCallFrom(entry.Subject,method,args,timeout,chain,obj.id)
+ reply,err:=sendBrokerCallFrom(entry.Subject,method,args,timeout,chain,obj.id)
  if err!=nil { failure=fmt.Sprintf("asynchronous %s on %s: %v (reply deadline %s; the receiver may still be running)",method,entry.ID,err,timeout) } else if reply.Signaled { failure=reply.SignalMsg } else { result=reply.Result }
 }
 

@@ -3,7 +3,7 @@ processTerminalMethod(selector, arguments) -> result or signal
     Dispatch launching, input, draining text, recent output, cursor-based output and resizing.
 processStartTerminal(program, arguments, directory, columns, rows)
     Start a child with controlling terminal and inherited session configuration.
-    Retain a nonblocking master terminal. Capture output concurrently and reap child independently.
+    Retain the master terminal (nonblocking where the platform can poll it). Capture output concurrently and reap child independently.
     Report launch or setup errors in completed Process state; preserve final child output before completion.
     If descendants keep the terminal open after the child exits, allow one second to drain before closing it.
 appendTerminalOutput(state, bytes)
@@ -14,3 +14,8 @@ terminalReadFrom(state, byteOffset) -> JSON TerminalReadResponse
     Return at most 64 KiB as base64, preserving arbitrary bytes and split Unicode characters.
     Return the offset immediately after the supplied bytes, oldest retained offset, current status and nullable exit code.
     Never consume output belonging to another reader. Each viewer maintains its own next offset.
+writeTerminalInput(terminal, input, limit) -> count, error
+    Set a write deadline of limit and write.
+    If the platform has no deadlines for this file (macOS pty), write in a goroutine and stop waiting at limit,
+    returning an error naming the terminal, the byte count and that the write is still pending.
+    Return any other deadline error with the terminal name.

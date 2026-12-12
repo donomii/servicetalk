@@ -93,7 +93,7 @@ func TestUnavailableWorkerFailsSpawnAndReleasesReservation(t *testing.T) {
 func TestMCPBrokerOutageAndReconnectPreservesObject(t *testing.T) {
 	t.Setenv(evalTimeoutVar, "500")
 	port := freePort(t)
-	srv := startNATSTestServerOnPort(t, port)
+	srv := startBrokerTestServerOnPort(t, port)
 	t.Cleanup(func() { srv.Shutdown() })
 	base := startMCPTestCoordinator(t, srv.ClientURL(), t.TempDir())
 	result := mcpTestCall(t, base, "eval", MCPToolArguments{Code: "c := Counter new. c add: 17. c value"})
@@ -106,7 +106,7 @@ func TestMCPBrokerOutageAndReconnectPreservesObject(t *testing.T) {
 	if !result.IsError {
 		t.Fatalf("broker outage was not reported: %+v", result)
 	} else {
-		srv = startNATSTestServerOnPort(t, port)
+		srv = startBrokerTestServerOnPort(t, port)
 	}
 	deadline := time.Now().Add(10*time.Second)
 	for time.Now().Before(deadline) {

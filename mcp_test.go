@@ -102,7 +102,7 @@ func startMCPTestCoordinator(t *testing.T, broker, directory string) string {
 	}
 	port := freePort(t)
 	cmd := exec.Command(bin, "coordinator", "--port", strconv.Itoa(port), "--main", "", "--path", directory, "--verbose=false")
-	cmd.Env = append(os.Environ(), "SMT_EMBED_NATS=", natsURLVar+"="+broker, "SMT_HOST=127.0.0.1", "SMT_REGISTRY_FILE=", natsClusterVar+"="+newUUID())
+	cmd.Env = append(os.Environ(), "SMT_EMBED_BROKER=", brokerURLVar+"="+broker, "SMT_HOST=127.0.0.1", "SMT_REGISTRY_FILE=", brokerClusterVar+"="+newUUID())
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func waitForMCPRegistry(t *testing.T, base string) {
 }
 
 func TestMCPRealObjectsAndSignals(t *testing.T) {
-	srv := startNATSTestServerOnPort(t, -1)
+	srv := startBrokerTestServerOnPort(t, -1)
 	t.Cleanup(srv.Shutdown)
 	dir := t.TempDir()
 	if err := os.WriteFile(dir+"/Failure.st", []byte("class Failure [ initialize [ nil ] fail [ 'nested method failure' signal ] ]"), 0600); err != nil {

@@ -583,6 +583,11 @@ func upToDateRust(info *ForeignClassInfo) bool {
 	if err != nil {
 		return false
 	}
+	if !foreignBinaryMatchesTarget(info.BinaryPath) {
+		logInfo("[foreign] %s was built for another OS or CPU; rebuilding for %s/%s\n", info.BinaryPath, foreignTargetOS(), foreignTargetArch())
+		return false
+	} else {
+	}
 	binMod := binInfo.ModTime()
 	cargoToml, err := os.Stat(filepath.Join(info.Dir, "Cargo.toml"))
 	if err != nil {
@@ -682,6 +687,11 @@ func upToDate(info *ForeignClassInfo) bool {
 	entries, err := os.ReadDir(info.Dir)
 	if err != nil {
 		return false
+	}
+	if !foreignBinaryMatchesTarget(info.BinaryPath) {
+		logInfo("[foreign] %s was built for another OS or CPU; rebuilding for %s/%s\n", info.BinaryPath, foreignTargetOS(), foreignTargetArch())
+		return false
+	} else {
 	}
 	binMod := binInfo.ModTime()
 	for _, e := range entries {
