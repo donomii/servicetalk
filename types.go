@@ -181,6 +181,8 @@ type SpawnResponse struct {
 	ObjectID string `json:"objectId,omitempty"`
 	Subject  string `json:"subject,omitempty"`
 	Error    string `json:"error,omitempty"`
+	NoMemory bool          `json:"noMemory,omitempty"` // the worker refused: it is below its minimum free memory
+	Memory   *MemoryReport `json:"memory,omitempty"`   // the worker's memory when it took the request
 }
 
 // WorkerEntry is a registry record for a connected worker node.
@@ -191,6 +193,7 @@ type WorkerEntry struct {
 	SpawnSubject   string    `json:"spawnSubject,omitempty"` // broker subject taking spawn requests; empty for an HTTP-only worker
 	InFlightSpawns int       `json:"inFlightSpawns"`
 	AssignedSpawns uint64    `json:"assignedSpawns"`
+	Memory         *MemoryReport `json:"memory,omitempty"` // latest report; nil from a worker that sends none
 	LastSeen       time.Time `json:"-"`
 }
 
@@ -208,6 +211,7 @@ type WorkerHeartbeatRequest struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	SpawnSubject string `json:"spawnSubject,omitempty"` // broker subject on which the worker takes spawn requests; Port is 0 when the worker has no HTTP listener
+	Memory       *MemoryReport `json:"memory,omitempty"`
 }
 
 // RegistryResponse carries the full live-object registry.

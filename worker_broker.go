@@ -128,10 +128,8 @@ func (c *Coordinator) spawnOverBroker(worker *WorkerEntry, req SpawnRequest) (Sp
 	var sr SpawnResponse
 	if err := json.Unmarshal(msg.Data, &sr); err != nil {
 		return SpawnResponse{}, fmt.Errorf("worker %s spawn response decode error: %w", worker.ID, err)
-	} else if sr.Error != "" {
-		return SpawnResponse{}, fmt.Errorf("worker %s spawn error: %s", worker.ID, sr.Error)
 	} else {
-		return sr, nil
+		return sr, workerSpawnError(worker.ID, sr)
 	}
 }
 
@@ -225,10 +223,10 @@ func (w *Worker) answerBrokerSpawn(msg *broker.Msg) {
 	} else {
 		req.SourceBundle = bundle
 		spawned, err := w.spawnLocal(req)
+		resp = spawned
 		if err != nil {
 			resp.Error = err.Error()
 		} else {
-			resp = spawned
 		}
 	}
 	body, _ := json.Marshal(resp)

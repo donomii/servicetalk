@@ -240,6 +240,25 @@ func TestOversizedFrameClosesConnection(t *testing.T) {
 	eventually(t, "the broker to drop the connection", func() bool { return s.Stats().Conns == 0 })
 }
 
+// A client refuses to send a frame over its limit, so its connection and
+// everything waiting on it survive.
+func TestClientRefusesOversizedFrame(t *testing.T) {
+	s := startServer(t, Options{})
+	c, err := Connect(s.ClientURL(), ClientOptions{Name: t.Name(), Logf: quietLog, MaxFrame: 1024})
+	if err != nil {
+		t.Fatal(err)
+	} else {
+		t.Cleanup(c.Close)
+	}
+	echo(t, c, "echo")
+	if err := c.Publish("big", make([]byte, 4096)); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("Publish of 4096 bytes = %v, want ErrFrameTooLarge", err)
+	} else if reply, err := c.Request("echo", []byte("hi"), time.Second); err != nil || string(reply.Data) != "echo:hi" {
+		t.Fatalf("request after the refused frame = %v, %v; the connection should still work", reply, err)
+	} else {
+	}
+}
+
 // ---- linked brokers ----------------------------------------------------------
 
 func linked(t *testing.T) (hub, leaf *Server) {

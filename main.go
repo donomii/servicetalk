@@ -186,6 +186,8 @@ func runWorkerCmd(args []string) {
 	host := fs.String("host", "", "advertised hostname (auto-detected if empty)")
 	port := fs.Int("port", 8001, "worker listen port")
 	noListen := fs.Bool("no-listen", false, "open no port: take spawn requests only on the worker's broker subject")
+	memoryLimit := fs.Int("memory-limit", envInt(workerMemoryLimitVar, 0), "most memory in MB this worker's objects may hold together; 0 for no limit beyond the machine's (also via "+workerMemoryLimitVar+")")
+	memoryReserve := fs.Int("memory-reserve", envInt(workerMemoryReserveVar, -1), "available memory in MB the worker leaves to the rest of the machine; -1 for a tenth of the machine's memory, at least 512 (also via "+workerMemoryReserveVar+")")
 	var bind, token string
 	registerBindAndAuthFlags(fs, &bind, &token)
 	var paths pathFlag
@@ -195,7 +197,7 @@ func runWorkerCmd(args []string) {
 	setVerbose(verbose)
 	SetClassPath(paths)
 	applyAuthTokenFlag(token)
-	runWorker(*coord, *host, bind, *port, !*noListen)
+	runWorker(*coord, *host, bind, *port, !*noListen, newWorkerMemory(int64(*memoryLimit), int64(*memoryReserve)))
 }
 
 func runObjectCmd(args []string) {

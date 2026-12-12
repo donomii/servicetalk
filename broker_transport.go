@@ -422,7 +422,18 @@ func messageTimeoutFromMilliseconds(value Value) (time.Duration, bool) {
 	return time.Duration(value.Num * float64(time.Millisecond)), true
 }
 
+// brokerMaxReplyBytes is the largest reply that fits in one broker frame,
+// leaving room for the frame's subject and headers.
+const brokerMaxReplyBytes = broker.DefaultMaxFrame - 64*1024
+
+// replyBytes encodes a reply.  A reply too large for one broker frame
+// becomes an error saying so; sent as it was, the broker would close the
+// object's connection, failing every call the object had open.
 func replyBytes(reply ReplyRequest) []byte {
 	body, _ := json.Marshal(reply)
+	if len(body) > brokerMaxReplyBytes {
+		body, _ = json.Marshal(ReplyRequest{MsgID: reply.MsgID, Signaled: true, SignalMsg: fmt.Sprintf("reply encoded to %d bytes, larger than the broker's %d byte limit for one reply", len(body), brokerMaxReplyBytes)})
+	} else {
+	}
 	return body
 }

@@ -317,10 +317,14 @@ func (c *Conn) Close() {
 	}
 }
 
+// send queues one frame.  A frame over the size limit is refused here: the
+// broker would close the connection on reading it.
 func (c *Conn) send(f frame) error {
 	b, err := encode(f)
 	if err != nil {
 		return err
+	} else if len(b)-4 > c.opts.MaxFrame {
+		return fmt.Errorf("%w: %d bytes, limit %d", ErrFrameTooLarge, len(b)-4, c.opts.MaxFrame)
 	} else {
 	}
 	c.mu.Lock()

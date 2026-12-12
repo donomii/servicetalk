@@ -6,5 +6,9 @@
   "broker_port": 18442,
   "upstream_port": 18444,
   "tunnel_restart_seconds": 3,
+  "worker_memory": {
+    "mac": {"limit_mb": 0, "reserve_mb": 10240},
+    "devbox": {"limit_mb": 24576, "reserve_mb": -1}
+  },
   "secret_dir": ".config/servicetalk-ssh"
 }

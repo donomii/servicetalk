@@ -135,6 +135,7 @@ func (c *Coordinator) newHTTPHandler(token string) http.Handler {
 	mux.HandleFunc("/object/", c.handleObjectDebug)
 	mux.HandleFunc("/spawn-failed", c.handleSpawnFailed)
 	mux.HandleFunc("/worker-heartbeat", c.handleWorkerHeartbeat)
+	mux.HandleFunc("/workers", c.handleWorkers)
 	mux.HandleFunc("/source-bundle", c.handleSourceBundle)
 	mux.HandleFunc("/", c.handleUI) // web REPL — catch-all serves UI
 	mux.HandleFunc("/reply", func(w http.ResponseWriter, r *http.Request) {
@@ -221,6 +222,9 @@ func runCoordinator(bind string, port int, mainClass string, mode string, evalEx
 	}
 	if err := c.serveRegistrationsOverBroker(); err != nil {
 		fmt.Fprintf(os.Stderr, "[coordinator] register subject: %v\n", err)
+		os.Exit(1)
+	} else if err := c.serveWorkerMemoryOverBroker(); err != nil {
+		fmt.Fprintf(os.Stderr, "[coordinator] worker memory subject: %v\n", err)
 		os.Exit(1)
 	} else {
 	}
@@ -812,6 +816,7 @@ func shellCwdHint(shell ObjectEntry) string {
 
 type localChild struct {
 	id   string
+	pid  int
 	done chan error
 }
 
@@ -1059,19 +1064,35 @@ func (c *Coordinator) spawnRequest(req SpawnRequest) (SpawnResponse, error) {
 		c.recordSpawnLatency(start, err)
 	}()
 	tried := map[string]bool{}
+	full := 0
 	for worker := c.reserveWorkerFor(req.PreferWorker, tried); worker != nil; worker = c.reserveWorkerFor(req.PreferWorker, tried) {
 		tried[worker.ID] = true
 		resp, err = c.spawnOnWorker(worker, req)
 		c.releaseWorker(worker.ID)
-		if errors.Is(err, errWorkerUnreachable) && c.evictWorker(worker.ID) {
+		c.setWorkerMemory(worker.ID, resp.Memory)
+		if errors.Is(err, errWorkerFull) {
+			full++
+			logInfo("[coordinator] worker %s has no room for %s; trying another worker: %v\n", worker.ID, req.ClassName, err)
+		} else if errors.Is(err, errWorkerUnreachable) && c.evictWorker(worker.ID) {
 			logInfo("[coordinator] evicted worker %s (%s) after a failed %s spawn; trying another worker: %v\n", worker.ID, worker.Address(), req.ClassName, err)
 		} else if errors.Is(err, errWorkerUnreachable) {
 			logInfo("[coordinator] worker %s (%s) unreachable for %s spawn; trying another worker: %v\n", worker.ID, worker.Address(), req.ClassName, err)
+		} else if err != nil {
+			return SpawnResponse{}, err
 		} else {
-			return resp, err
+			return resp, nil
 		}
 	}
-	if len(tried) > 0 {
+	if full > 0 {
+		// Spawning on the coordinator's machine would put the object where
+		// nobody measured room for it.
+		if full == len(tried) {
+			err = fmt.Errorf("no worker has memory for %s: all %d workers are below their minimum free memory", req.ClassName, full)
+		} else {
+			err = fmt.Errorf("no worker has memory for %s: %d of the %d workers are below their minimum free memory and the others cannot be reached", req.ClassName, full, len(tried))
+		}
+		return SpawnResponse{}, err
+	} else if len(tried) > 0 {
 		logInfo("[coordinator] no reachable worker for %s spawn after trying %d; spawning on the coordinator host\n", req.ClassName, len(tried))
 	} else {
 	}
@@ -1237,10 +1258,20 @@ func (c *Coordinator) spawnOnWorker(worker *WorkerEntry, req SpawnRequest) (Spaw
 	if err := json.NewDecoder(resp.Body).Decode(&sr); err != nil {
 		return SpawnResponse{}, fmt.Errorf("worker %s spawn response decode error: %w", worker.ID, err)
 	}
-	if sr.Error != "" {
-		return SpawnResponse{}, fmt.Errorf("worker %s spawn error: %s", worker.ID, sr.Error)
+	return sr, workerSpawnError(worker.ID, sr)
+}
+
+// workerSpawnError is the error a worker's spawn reply carries, marked with
+// errWorkerFull when the worker refused for lack of memory.  The reply is
+// returned with it so its memory report still reaches the worker table.
+func workerSpawnError(workerID string, sr SpawnResponse) error {
+	if sr.Error == "" {
+		return nil
+	} else if sr.NoMemory {
+		return fmt.Errorf("worker %s spawn error: %s: %w", workerID, sr.Error, errWorkerFull)
+	} else {
+		return fmt.Errorf("worker %s spawn error: %s", workerID, sr.Error)
 	}
-	return sr, nil
 }
 
 // ---- Pulse-GC roots ----
@@ -1996,9 +2027,13 @@ func (c *Coordinator) handleWorkerHeartbeat(w http.ResponseWriter, r *http.Reque
 		entry.Port = req.Port
 		entry.SpawnSubject = req.SpawnSubject
 		entry.LastSeen = time.Now()
+		if req.Memory != nil {
+			entry.Memory = req.Memory
+		} else {
+		}
 	} else {
 		c.workers[req.WorkerID] = &WorkerEntry{
-			ID: req.WorkerID, Host: req.Host, Port: req.Port, SpawnSubject: req.SpawnSubject, InFlightSpawns: 0, AssignedSpawns: 0, LastSeen: time.Now(),
+			ID: req.WorkerID, Host: req.Host, Port: req.Port, SpawnSubject: req.SpawnSubject, InFlightSpawns: 0, AssignedSpawns: 0, Memory: req.Memory, LastSeen: time.Now(),
 		}
 		logInfo("[coordinator] worker registered: %s at %s:%d, spawn subject %q\n", req.WorkerID, req.Host, req.Port, req.SpawnSubject)
 	}

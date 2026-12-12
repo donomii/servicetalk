@@ -298,6 +298,33 @@ that signal; it also polls `GET /registry?id=` (once a second with the
 broker, every 100 ms without) and fails the spawn as soon as the new process
 exits. A spawn still returns only after the object has registered.
 
+Memory-aware placement. A worker's free memory for objects is the memory its
+OS reports as available (Linux `MemAvailable`; on macOS free, speculative,
+purgeable and file-backed pages; on Windows `GlobalMemoryStatusEx`) less a
+reserve it leaves to the machine (`--memory-reserve` MB or
+`SMT_WORKER_MEMORY_RESERVE_MB`; default a tenth of physical memory, at least
+512 MB), and with `--memory-limit` (`SMT_WORKER_MEMORY_LIMIT_MB`) no more than
+that limit less the resident memory of its objects. The worker sends this
+report (`MemoryReport`) with every heartbeat and publishes it on
+`smt.<cluster>.coordinator.worker-memory` whenever free memory moves by 64 MB
+or more; `GET /workers` lists the workers with their latest reports. A worker
+refuses a spawn while it is below its minimum free memory
+(`SMT_SPAWN_MIN_FREE_MB`, default 256): the reply carries `noMemory` and the
+report. The coordinator tries workers with room first, a preferred worker
+only when it has room, and workers whose last report showed them full last,
+since they check again; a refusal moves the spawn to the next worker without
+evicting the refusing one. When every worker tried refused for memory the
+spawn fails with "no worker has memory"; it does not fall back to the
+coordinator's machine. A block whose own worker refuses is placed by the
+coordinator. Objects already placed are not moved, and an object that grows
+after it starts is counted only from then on.
+
+Replies too large for the broker. A reply that encodes to more than one
+broker frame (64 MiB less 64 KiB for subject and headers) is sent as a
+signalled error naming its size. The broker client refuses to send any frame
+over its limit (`broker.ErrFrameTooLarge`) rather than send it and have the
+broker close the connection.
+
 Workers without a port. `smt worker --no-listen` opens no listener: it takes
 spawns only over the broker (and refuses to start without it), registers and
 heartbeats with port 0, and is stopped by SIGTERM or interrupt, which shut its

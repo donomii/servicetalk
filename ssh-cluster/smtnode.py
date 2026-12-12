@@ -153,6 +153,11 @@ def run_worker(args):
     env = runtime_env(read_token())
     binary = smt_binary()
     argv = [str(binary), "worker", "--coordinator", coordinator_url(), "--no-listen", "--host", f"{args.where}-{platform.node()}"]
+    memory = CONFIG.get("worker_memory", {}).get(args.where)
+    if memory:
+        argv += ["--memory-limit", str(memory["limit_mb"]), "--memory-reserve", str(memory["reserve_mb"])]
+    else:
+        pass
     os.chdir(secret_dir())
     os.execve(str(binary), argv, env)
 

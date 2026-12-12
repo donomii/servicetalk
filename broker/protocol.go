@@ -57,6 +57,7 @@ var (
 	ErrDisconnected     = errors.New("broker: not connected")
 	ErrConnectionClosed = errors.New("broker: connection closed")
 	ErrBadSubscription  = errors.New("broker: subscription closed")
+	ErrFrameTooLarge    = errors.New("broker: frame too large")
 )
 
 // Header holds message headers, as in net/http.

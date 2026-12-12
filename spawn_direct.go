@@ -172,6 +172,9 @@ func spawnOnOwnWorker(req SpawnRequest) (resp SpawnResponse, err error, handled 
 	var spawned SpawnResponse
 	if err := json.Unmarshal(msg.Data, &spawned); err != nil {
 		return SpawnResponse{}, fmt.Errorf("worker %s spawn response decode error: %w", workerID, err), true
+	} else if spawned.NoMemory {
+		logInfo("[spawn] own worker %s has no room for the %s; asking the coordinator to place it: %s\n", workerID, req.ClassName, spawned.Error)
+		return SpawnResponse{}, nil, false
 	} else if spawned.Error != "" {
 		return SpawnResponse{}, fmt.Errorf("worker %s spawn error: %s", workerID, spawned.Error), true
 	} else {

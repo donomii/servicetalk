@@ -26,6 +26,7 @@ type Worker struct {
 	childrenMu     sync.Mutex
 	children       map[string]*localChild
 	ready          sync.Map // object id -> chan struct{}, for spawns waiting on the new process's ready signal
+	memory         *workerMemory // memory settings; nil skips memory checks
 }
 
 func (w *Worker) newHTTPHandler(token string) http.Handler {
@@ -41,11 +42,12 @@ func (w *Worker) newHTTPHandler(token string) http.Handler {
 // runWorker starts a worker.  It takes spawns on its broker spawn subject and,
 // when listen is set, also over HTTP.  With listen unset the worker opens no
 // port at all and needs the broker.
-func runWorker(coordinatorURL, host, bind string, port int, listen bool) {
+func runWorker(coordinatorURL, host, bind string, port int, listen bool, memory *workerMemory) {
 	w := &Worker{
 		id:             newUUID(),
 		coordinatorURL: coordinatorURL,
 		children:       make(map[string]*localChild),
+		memory:         memory,
 	}
 	if err := w.serveSpawnsOverBroker(); err != nil && listen {
 		logInfo("[worker %s] spawn requests over HTTP only; the broker spawn subject is unavailable: %v\n", w.id, err)
@@ -67,6 +69,11 @@ func runWorker(coordinatorURL, host, bind string, port int, listen bool) {
 	go w.stopOnSignal()
 	w.sendHeartbeat() // immediate, so the coordinator can route to us without waiting a tick
 	go w.heartbeatLoop()
+	if report := w.memoryReport(); report != nil {
+		logInfo("[worker %s] memory: %d MB free for objects (%d MB available of %d MB, %d MB reserved, limit %d MB), refuses spawns below %d MB free\n", w.id, report.FreeMB, report.AvailableMB, report.TotalMB, report.ReserveMB, report.LimitMB, report.MinFreeMB)
+		go w.memoryLoop()
+	} else {
+	}
 
 	select {} // block forever
 }
@@ -136,7 +143,7 @@ func (w *Worker) handleShutdown(rw http.ResponseWriter, r *http.Request) {
 // registers us, later beats keep us live, and any beat after a coordinator
 // restart re-creates our entry.
 func (w *Worker) sendHeartbeat() {
-	req := WorkerHeartbeatRequest{WorkerID: w.id, Host: w.host, Port: w.port, SpawnSubject: w.spawnSubject}
+	req := WorkerHeartbeatRequest{WorkerID: w.id, Host: w.host, Port: w.port, SpawnSubject: w.spawnSubject, Memory: w.memoryReport()}
 	body, _ := json.Marshal(req)
 	resp, err := rpcClient.Post(w.coordinatorURL+"/worker-heartbeat", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -166,13 +173,27 @@ func (w *Worker) handleSpawn(rw http.ResponseWriter, r *http.Request) {
 
 	resp, err := w.spawnLocal(req)
 	if err != nil {
-		json.NewEncoder(rw).Encode(SpawnResponse{Error: err.Error()})
-		return
+		resp.Error = err.Error()
+	} else {
 	}
 	json.NewEncoder(rw).Encode(resp)
 }
 
+// spawnLocal starts the object unless the worker is below its minimum free
+// memory.  The reply carries the memory measured before the spawn, and
+// NoMemory when the worker refused.
 func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
+	memory, err := w.admitSpawn(req.ClassName)
+	if err != nil {
+		return SpawnResponse{NoMemory: true, Memory: memory}, err
+	} else {
+	}
+	resp, err := w.startLocal(req)
+	resp.Memory = memory
+	return resp, err
+}
+
+func (w *Worker) startLocal(req SpawnRequest) (SpawnResponse, error) {
 	id := newUUID()
 
 	bin, err := os.Executable()
@@ -241,7 +262,7 @@ func (w *Worker) spawnLocal(req SpawnRequest) (SpawnResponse, error) {
 	if err := cmd.Start(); err != nil {
 		return SpawnResponse{}, fmt.Errorf("failed to start %s: %w", req.ClassName, err)
 	}
-	child := &localChild{id: id, done: make(chan error, 1)}
+	child := &localChild{id: id, pid: cmd.Process.Pid, done: make(chan error, 1)}
 	w.childrenMu.Lock()
 	w.children[id] = child
 	w.childrenMu.Unlock()

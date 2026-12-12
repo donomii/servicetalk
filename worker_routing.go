@@ -17,9 +17,10 @@ func spawningWorkerID() string {
 	return os.Getenv("SMT_WORKER_ID")
 }
 
-// reserveWorkerFor reserves the preferred worker when it is registered and not
-// yet tried, otherwise the least loaded untried worker.  Returns nil when every
-// registered worker has been tried.
+// reserveWorkerFor reserves the preferred worker when it is registered, not
+// yet tried and not out of memory, otherwise the untried worker that comes
+// first in placementBefore.  Returns nil when every registered worker has
+// been tried.
 func (c *Coordinator) reserveWorkerFor(prefer string, tried map[string]bool) *WorkerEntry {
 	c.workerMu.Lock()
 	defer c.workerMu.Unlock()
@@ -27,13 +28,10 @@ func (c *Coordinator) reserveWorkerFor(prefer string, tried map[string]bool) *Wo
 	for _, worker := range c.workers {
 		if tried[worker.ID] {
 			continue
-		} else if prefer != "" && worker.ID == prefer {
+		} else if prefer != "" && worker.ID == prefer && !worker.Memory.full() {
 			best = worker
 			break
-		} else if best == nil ||
-			worker.InFlightSpawns < best.InFlightSpawns ||
-			(worker.InFlightSpawns == best.InFlightSpawns && worker.AssignedSpawns < best.AssignedSpawns) ||
-			(worker.InFlightSpawns == best.InFlightSpawns && worker.AssignedSpawns == best.AssignedSpawns && worker.ID < best.ID) {
+		} else if best == nil || placementBefore(worker, best) {
 			best = worker
 		} else {
 		}

@@ -33,6 +33,12 @@
   5.1 s (the acknowledgement timeout), depending on whether NATS answered "no
   responders"; before the acknowledgement it took 80 s, the whole spawn
   timeout.
+- Work spills over by memory (12 December). A task of 32 objects holding
+  1 GB of random bytes each, 32 GB in all, more than the Mac's 23.8 GB
+  available, ran to completion: 12 GB on the Mac until it reached its
+  reserve, 20 GB on the devbox, 32 of 32 objects answering at the end. Before
+  the change placement ignored memory (16 of 16 chunks went to the devbox in
+  one run). See "Memory: work spills to machines with room".
 - Calls to a devbox object took 2.9–3.2 s, then 2.1 s after the Nagle fix
   (NATS), then 1.85–1.90 s on the broker, and take 0.58 s with direct block
   spawns; devbox spawns took 965 ms, then 726 ms, then 649–663 ms, and take
@@ -205,6 +211,64 @@ connections to the coordinator per call (`tests/conn_count.py`), one for
 each new block process registering; the object's and worker's connections
 were reused.
 
+### Memory: work spills to machines with room (`tests/memory_spill.py`)
+
+Each worker reports how much memory it can still give new objects: the
+memory the OS calls available, less a reserve it leaves to the machine, and,
+with a limit, no more than the limit less what its objects hold. The
+coordinator places a new object on a worker with room, and a worker below
+256 MB free refuses the spawn, which then goes to the next worker. When every
+worker refuses, the spawn fails with "no worker has memory" instead of
+landing on the coordinator's machine. The design is in SPEC.md under
+"Memory-aware placement".
+
+Settings here (`cluster.json`, `worker_memory`): the Mac worker keeps a
+10 GB reserve so the Mac stays usable; the devbox worker may hold at most
+24 GB, which leaves the devbox's other services (ClickHouse, k3s) their
+memory, and keeps the default reserve of a tenth of its memory (9.5 GB).
+
+Run of 12 December, 32 objects of 1 GB of random bytes each, filled one
+after another (`memory_spill.py --chunks 32 --mb 1024`, 93 s):
+
+| | Mac | devbox |
+| --- | --- | --- |
+| Available before | 23,841 MB | 44,059 MB |
+| Free for objects before | 13,086 MB | 24,576 MB (the limit) |
+| Objects placed | 12 (12 GB) | 20 (20 GB) |
+| Available with the objects held | 8,577 MB | 21,843 MB |
+| Available after they stopped | 19,680 MB | 46,106 MB |
+
+Chunks alternated between the machines until the Mac's free memory reached
+0 at chunk 22. After that 10 of the last 11 went to the devbox; the one that
+went to the Mac (chunk 27) went when the Mac briefly showed 459 MB free.
+None failed and none was refused. The Mac ended 1.4 GB inside its 10 GB
+reserve: a worker admits a spawn at 256 MB free, and the object then fills
+1 GB.
+
+What the runs showed along the way:
+
+- A string of one repeated letter is no test on macOS: the memory
+  compressor shrinks it to almost nothing. 24 such 1 GB objects put 12 on
+  the Mac while its available memory fell only from 16.1 GB to 12.7 GB.
+  `MemoryHog fillRandom:from:or:` fills from a 64 MB file of random bytes
+  repeated, so every page differs and cannot be compressed.
+- On macOS, idle objects' pages get compressed or swapped, so their resident
+  size falls (in the first random run the Mac's objects went from 9.2 GB to
+  4.4 GB resident) and the available figure recovers. The worker then
+  accepts more. The kernel's own compressor held 11.4 GB at one point
+  (`vm.compressor_bytes_used`). The Mac was also busy with other work (load
+  average 50 to 95 on 15 cores).
+- A live test of every worker refusing has not been run; it is covered by
+  `TestSpawnFailsWhenEveryWorkerIsOutOfMemory`.
+
+Go tests: `TestIntegrationMemorySpillsToWorkersWithRoom` runs two workers
+limited to 250 MB and 2000 MB and places six 100 MB objects; the small
+worker gets 2 and the large one 4. With the memory check turned off the
+small worker got 3 (300 MB) and the test failed. Unit tests cover the
+placement order, a worker refusing, the spawn failing when every worker
+refuses, and oversized replies; `TestClientRefusesOversizedFrame` covers the
+broker client.
+
 ## Topology
 
 | Machine | Process | Address | Started by |
@@ -276,6 +340,9 @@ Measurement scripts in `tests/`, run with `python3` from this directory:
 | `tunnel_capture.py` | tcpdump on the devbox of a few HTTP requests through the tunnel. |
 | `upload_timing.py` (on the devbox) | HTTP request time to the coordinator by body size over one connection. |
 | `conn_count.py [n]` | New devbox connections to the coordinator per call. |
+| `memory_spill.py --chunks N --mb M [--letters]` | Fills N `MemoryHog` objects with M MB each (random bytes, or one letter repeated) one after another; prints where each lands and every worker's free memory; refuses stop the run; then stops them. `--stop-all` stops every `MemoryHog` a failed run left. |
+| `hog_probe.py [--mb M] [--random]` | Times each call on one `MemoryHog`, including a block reading a large field. |
+| `alloc_timing.py PATH` (also `alloc-timing.xsh`) | Builds and reads 1 GB in plain Python on each machine, for comparison. |
 
 `call_trace.py` and `dead_worker_probe.py --trace` turn the Mac broker's
 trace on and off with SIGUSR1 and wait for its `[broker] trace true|false`
@@ -300,6 +367,9 @@ line. `brokerprobe/` is the Go request loop `dead_worker_probe.py` uses.
 | A spawn after the devbox worker died waited 80 s, then went to the Mac. | The NATS hub forwarded to the leaf until the leaf's `LS-` arrived, and the leaf dropped requests for a subject nobody held without answering. | First: the worker acknowledges each spawn request at once; no acknowledgement within 5 s (`SMT_WORKER_ACK_TIMEOUT_MS`) evicts it. Then: NATS replaced by `smt broker`, which answers "no responders" back up the link and "responder gone" when a holder disconnects. |
 | Nothing stopped the old devbox NATS leaf after the broker change. | The new `down` knows only `smt broker`. | Stopped once by hand (SIGTERM to its binary path, then `screen -S smt-nats -X quit`). |
 | Every request across the tunnel took two round trips. | Nagle's algorithm on the SSH connection: `ssh -N` sets no `TCP_NODELAY`. | The tunnel runs `ssh -tt ... sleep infinity`. |
+| Chunks of memory all went to one worker, whatever memory it had: 16 of 16 to the devbox in the first run. | Placement counted only spawns in flight and spawns assigned since the worker registered; the devbox worker had registered more recently. | Memory-aware placement (`memory.go`): workers report free memory, refuse spawns below a minimum, and the coordinator places on workers with room first. |
+| A 256 MB object died on the first call that ran a block. | The block read the object's field with `getVar:`; the 256 MB reply was larger than the broker's 64 MiB frame limit, so the broker closed the object's connection. | A reply too large for one frame becomes an error reply; the broker client refuses an oversized frame instead of sending it. |
+| `size` on a 1 GB string of random bytes took over 30 s on the Mac (about 8 s on the devbox) and timed out. | `size` counts characters with `utf8.RuneCountInString`, which goes byte by byte through invalid UTF-8. | None in the runtime; `MemoryHog fillRandom:from:or:` returns the size it was asked for. |
 | Portless workers cannot take `POST /shutdown`. | `down` used each worker's HTTP port. | A worker stops its objects and exits on SIGTERM or interrupt; `down` signals the workers first. A hangup (`screen -X quit`) or crash still leaves the objects running. |
 
 ## Open items
@@ -338,6 +408,24 @@ line. `brokerprobe/` is the Go request loop `dead_worker_probe.py` uses.
 - Left on disk, gitignored: `build/nats-server-darwin-arm64`,
   `build/nats-server-linux-arm64`, `build/natsprobe` on the Mac and
   `/home/ubuntu/servicetalk-ssh/build/nats-server-linux-arm64` on the devbox.
-- Nothing has run on Windows yet.
+- Memory placement, not done:
+  - An object cannot say how much memory it will need, so a burst of spawns
+    all land before any of them has filled. Placing one by one, as the test
+    does, works. A class-level declaration of expected memory would let the
+    coordinator reserve it.
+  - An object is never moved once placed. An object that grows past what
+    its worker can give is not stopped; the OS swaps or kills it.
+  - On macOS the worker counts objects by resident size, which leaves out
+    their compressed and swapped pages. The kernel's footprint figure would
+    count them but needs a call that `golang.org/x/sys` does not wrap.
+  - Among workers with room, placement still rotates by spawns assigned since
+    each worker registered, so a worker that has just joined gets a run of
+    spawns in a row.
+- `pseudocode/Wiring.pseudocode` and `pseudocode/wiring.pseudocode` (and the
+  two `Workbench`/`workbench` files) are separate tracked files whose names
+  differ only in case. macOS keeps one of each pair, so they always show as
+  modified on the Mac.
+- Nothing has run on Windows yet; the memory readings for Windows compile but
+  have not run.
 - Objects that only some workers can run (hardware): see
   `HARDWARE-OBJECTS-PLAN.md`.
