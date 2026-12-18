@@ -1,11 +1,14 @@
 package main
 
 import (
+ "bufio"
  "bytes"
  "encoding/json"
  "fmt"
  "net/http"
  "net/http/httptest"
+ "os"
+ "path/filepath"
  "strings"
  "sync"
  "testing"
@@ -150,4 +153,159 @@ func TestCollaborationBusyWorkspaceDoesNotBlockSession(t *testing.T) {
  if result:=sessionTestEval(t,base,alice.ParticipantID,"answer");result.Result.Num!=42 { t.Fatalf("binding did not finish: %+v",result) } else {}
  session:=cloneTestInspect(t,base,alice.SessionID);transfers:=cloneTestInspect(t,base,session.InstanceVars["transfers"].ObjID)
  if len(transfers.InstanceVars)!=0 { t.Fatalf("completed binding leaked transfer roots: %+v",transfers.InstanceVars) } else {}
+}
+
+func readSSEEvents(t *testing.T,url string,count int) []CollaborationEvent {
+ t.Helper()
+ client:=&http.Client{Timeout:5*time.Second}
+ resp,err:=client.Get(url)
+ if err!=nil { t.Fatal(err) } else {}
+ defer resp.Body.Close()
+ if resp.StatusCode!=http.StatusOK { t.Fatalf("events status: %d",resp.StatusCode) } else {}
+ events:=make([]CollaborationEvent,0,count)
+ scanner:=bufio.NewScanner(resp.Body)
+ var eventName string
+ for scanner.Scan() {
+  line:=scanner.Text()
+  if strings.HasPrefix(line,"event: ") { eventName=strings.TrimPrefix(line,"event: ") } else if strings.HasPrefix(line,"data: ") && eventName!="" {
+   var event CollaborationEvent
+   if err:=json.Unmarshal([]byte(strings.TrimPrefix(line,"data: ")),&event);err!=nil { t.Fatal(err) } else {}
+   events=append(events,event);eventName=""
+   if len(events)>=count { return events } else {}
+  } else {}
+ }
+ if err:=scanner.Err();err!=nil { t.Fatal(err) } else {}
+ return events
+}
+
+func TestCollaborationEventStream(t *testing.T) {
+ base:=interactiveTestRuntime(t)
+ received:=make(chan []CollaborationEvent,1)
+ go func(){received<-readSSEEvents(t,base+"/events/stream",3)}()
+ time.Sleep(100*time.Millisecond)
+ alice:=sessionTestJoin(t,base,"Alice","human")
+ noted:=sessionTestAction(t,base,SessionRequest{Action:"note",ParticipantID:alice.ParticipantID,Text:"hello stream"})
+ if noted.Error!="" { t.Fatal(noted.Error) } else {}
+ select {
+ case events:=<-received:
+  if len(events)<3 || events[0].Type!="connected" || events[1].Type!="session.join" || events[2].Type!="session.note" { t.Fatalf("unexpected SSE events: %+v",events) } else {}
+  if events[2].Detail!="hello stream" || events[2].ParticipantID!=alice.ParticipantID { t.Fatalf("note event payload: %+v",events[2]) } else {}
+ case <-time.After(5*time.Second):
+  t.Fatal("timed out waiting for SSE collaboration events")
+ }
+}
+
+func TestCollaborationPresenceHeartbeatFocusAndExpiry(t *testing.T) {
+ t.Setenv("SMT_SESSION_IDLE_MS","150")
+ t.Setenv("SMT_SESSION_PRESENCE_TTL_MS","500")
+ base:=interactiveTestRuntime(t)
+ alice:=sessionTestJoin(t,base,"Alice","human")
+ bob:=sessionTestJoin(t,base,"Bob","agent")
+ focused:=sessionTestAction(t,base,SessionRequest{Action:"focus",ParticipantID:alice.ParticipantID,Focus:"Counter_1"})
+ if focused.Error!="" { t.Fatal(focused.Error) } else {}
+ var aliceDesc *SessionParticipantDescription
+ for i:=range focused.Participants { if focused.Participants[i].ID==alice.ParticipantID { aliceDesc=&focused.Participants[i] } else {} }
+ if aliceDesc==nil || aliceDesc.Focus!="Counter_1" || aliceDesc.Status!="active" { t.Fatalf("focus/status: %+v",aliceDesc) } else {}
+ time.Sleep(200*time.Millisecond)
+ beat:=sessionTestAction(t,base,SessionRequest{Action:"heartbeat",ParticipantID:alice.ParticipantID})
+ if beat.Error!="" { t.Fatal(beat.Error) } else {}
+ for _,p:=range beat.Participants {
+  if p.ID==alice.ParticipantID && p.Status!="active" { t.Fatalf("heartbeated participant not active: %+v",p) } else {}
+  if p.ID==bob.ParticipantID && p.Status!="idle" { t.Fatalf("stale participant not idle: %+v",p) } else {}
+ }
+ time.Sleep(350*time.Millisecond)
+ final:=sessionTestAction(t,base,SessionRequest{Action:"heartbeat",ParticipantID:alice.ParticipantID})
+ if final.Error!="" { t.Fatal(final.Error) } else {}
+ for _,p:=range final.Participants {
+  if p.ID==alice.ParticipantID && (!p.Active || p.Status!="active") { t.Fatalf("alice expired despite heartbeat: %+v",p) } else {}
+  if p.ID==bob.ParticipantID && (p.Active || p.Status!="disconnected") { t.Fatalf("bob did not expire after TTL: %+v",p) } else {}
+ }
+}
+
+func TestCollaborationSourceCASConflictAndEvents(t *testing.T) {
+ dir:=t.TempDir()
+ original:="class Sample [ initialize [ nil ] value [ ^ 1 ] ]"
+ updated:="class Sample [ initialize [ nil ] value [ ^ 2 ] ]"
+ if err:=os.WriteFile(filepath.Join(dir,"Sample.st"),[]byte(original),0600);err!=nil { t.Fatal(err) } else {}
+ broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ base:=startMCPTestCoordinator(t,broker.ClientURL(),dir)
+ listed:=sourceTestRequest(t,base,SourceRequest{Action:"list"})
+ if listed.Error!="" || len(listed.Classes)==0 { t.Fatalf("list: %+v",listed) } else {}
+ alice:=sessionTestJoin(t,base,"Alice","human")
+ read:=sourceTestRequest(t,base,SourceRequest{Action:"read",Class:"Sample"})
+ if read.Error!="" || read.Digest=="" { t.Fatalf("read: %+v",read) } else {}
+ received:=make(chan []CollaborationEvent,1)
+ go func(){received<-readSSEEvents(t,base+"/events/stream",2)}()
+ time.Sleep(100*time.Millisecond)
+ saved:=sourceTestRequest(t,base,SourceRequest{Action:"save",Class:"Sample",Digest:read.Digest,Source:updated,ParticipantID:alice.ParticipantID})
+ if saved.Error!="" || saved.Conflict || saved.Digest==read.Digest { t.Fatalf("save: %+v",saved) } else {}
+ stale:=sourceTestRequest(t,base,SourceRequest{Action:"save",Class:"Sample",Digest:read.Digest,Source:original})
+ if !stale.Conflict || stale.Error=="" || stale.Digest!=saved.Digest || stale.Source!=updated { t.Fatalf("expected CAS conflict with fresh state: %+v",stale) } else {}
+ select {
+ case events:=<-received:
+  if len(events)<2 || events[1].Type!="source.save" || events[1].Detail!="Sample" || events[1].ParticipantID!=alice.ParticipantID { t.Fatalf("unexpected source SSE event: %+v",events) } else {}
+ case <-time.After(5*time.Second):
+  t.Fatal("timed out waiting for source.save SSE event")
+ }
+}
+
+func TestCollaborationResourceMarkSharing(t *testing.T) {
+ base:=interactiveTestRuntime(t)
+ alice:=sessionTestJoin(t,base,"Alice","human")
+ bob:=sessionTestJoin(t,base,"Bob","agent")
+ created:=sessionTestEval(t,base,alice.ParticipantID,"mark := ResourceMark new label: 'Spec' url: 'file:///SPEC.md' kind: 'file'. mark notes: 'Main spec'. mark")
+ if created.Result.Kind!="objid" { t.Fatalf("ResourceMark: %+v",created) } else {}
+ zero:=int64(0)
+ published:=sessionTestAction(t,base,SessionRequest{Action:"publish",ParticipantID:alice.ParticipantID,Name:"specMark",Value:&created.Result,ExpectedRevision:&zero})
+ if published.Error!="" { t.Fatal(published.Error) } else {}
+ bound:=sessionTestAction(t,base,SessionRequest{Action:"bind",ParticipantID:bob.ParticipantID,Name:"specMark",Binding:"specMark"})
+ if bound.Error!="" { t.Fatal(bound.Error) } else {}
+ printed:=sessionTestEval(t,base,bob.ParticipantID,"specMark printString")
+ if printed.Result.Str!="Spec (file: file:///SPEC.md)" { t.Fatalf("ResourceMark printString: %+v",printed) } else {}
+}
+
+func TestCollaborationMCPWorkspaceSourceRefactorAndSSE(t *testing.T) {
+ dir:=t.TempDir()
+ original:="class Widget [ initialize [ nil ] value [ ^ 1 ] ]"
+ updated:="class Widget [ initialize [ nil ] value [ ^ 2 ] ]"
+ if err:=os.WriteFile(filepath.Join(dir,"Widget.st"),[]byte(original),0600);err!=nil { t.Fatal(err) } else {}
+ broker:=startNATSTestServerOnPort(t,-1);t.Cleanup(broker.Shutdown)
+ base:=startMCPTestCoordinator(t,broker.ClientURL(),dir)
+ joined:=mcpTestCall(t,base,"session",MCPToolArguments{Action:"join",Name:"MCPAgent",Kind:"agent",Focus:"Widget"})
+ if joined.IsError { t.Fatalf("join: %+v",joined) } else {}
+ var session SessionResponse
+ if err:=json.Unmarshal([]byte(joined.Content[0].Text),&session);err!=nil { t.Fatal(err) } else {}
+ ctxRes:=mcpTestCall(t,base,"workspace_context",MCPToolArguments{ParticipantID:session.ParticipantID})
+ if ctxRes.IsError || !strings.Contains(ctxRes.Content[0].Text,"MCPAgent") { t.Fatalf("workspace_context: %+v",ctxRes) } else {}
+ listRes:=mcpTestCall(t,base,"source_list",MCPToolArguments{})
+ if listRes.IsError || !strings.Contains(listRes.Content[0].Text,"Widget") { t.Fatalf("source_list: %+v",listRes) } else {}
+ readRes:=mcpTestCall(t,base,"source_read",MCPToolArguments{Class:"Widget"})
+ if readRes.IsError { t.Fatalf("source_read: %+v",readRes) } else {}
+ var readSource SourceResponse
+ if err:=json.Unmarshal([]byte(readRes.Content[0].Text),&readSource);err!=nil { t.Fatal(err) } else {}
+ notifCh:=make(chan string,1)
+ go func(){
+  client:=&http.Client{Timeout:5*time.Second}
+  resp,err:=client.Get(base+"/mcp")
+  if err!=nil { notifCh<-"err:"+err.Error();return } else {}
+  defer resp.Body.Close()
+  scanner:=bufio.NewScanner(resp.Body)
+  for scanner.Scan() {
+   line:=scanner.Text()
+   if strings.HasPrefix(line,"data: ") { notifCh<-strings.TrimPrefix(line,"data: ");return } else {}
+  }
+ }()
+ time.Sleep(100*time.Millisecond)
+ writeRes:=mcpTestCall(t,base,"source_write",MCPToolArguments{Class:"Widget",Source:updated,Digest:readSource.Digest,ParticipantID:session.ParticipantID})
+ if writeRes.IsError { t.Fatalf("source_write: %+v",writeRes) } else {}
+ staleRes:=mcpTestCall(t,base,"source_write",MCPToolArguments{Class:"Widget",Source:original,Digest:readSource.Digest,ParticipantID:session.ParticipantID})
+ if !staleRes.IsError || !strings.Contains(staleRes.Content[0].Text,`"conflict":true`) { t.Fatalf("expected CAS conflict: %+v",staleRes) } else {}
+ refRes:=mcpTestCall(t,base,"refactor_preview",MCPToolArguments{From:"value",To:"amount",Class:"Widget"})
+ if refRes.IsError || !strings.Contains(refRes.Content[0].Text,"amount") { t.Fatalf("refactor_preview: %+v",refRes) } else {}
+ select {
+ case raw:=<-notifCh:
+  if !strings.Contains(raw,"notifications/servicetalk/collaboration") || !strings.Contains(raw,"source.save") { t.Fatalf("unexpected GET /mcp SSE notification: %s",raw) } else {}
+ case <-time.After(5*time.Second):
+  t.Fatal("timed out waiting for GET /mcp SSE notification")
+ }
 }

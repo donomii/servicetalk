@@ -2,9 +2,10 @@ package main
 
 const workbenchLayoutJS = `
 let objectEntries=[],inspectorSection='view',inspectorReturnFocus=null;
+const runtimePlumbingClasses=new Set(['Button','Column','Label','Row','Input','Control','InspectorView','InteractionLog','Workbench','CollaborationSession','SessionParticipant','SharedPublication']);
 function renderObjectList(){
  const query=document.getElementById('object-filter').value.toLowerCase(),internal=document.getElementById('object-internals').checked;
- const entries=objectEntries.filter(item=>(internal||item.className==='__process__'||!item.className.startsWith('__'))&&(!query||(resultClassName(item.className)+' '+item.id).toLowerCase().includes(query))).sort((a,b)=>resultClassName(a.className).localeCompare(resultClassName(b.className))||a.id.localeCompare(b.id));
+ const entries=objectEntries.filter(item=>(internal||(!item.className.startsWith('__')&&!runtimePlumbingClasses.has(item.className)))&&(!query||(resultClassName(item.className)+' '+item.id).toLowerCase().includes(query))).sort((a,b)=>resultClassName(a.className).localeCompare(resultClassName(b.className))||a.id.localeCompare(b.id));
  document.getElementById('ocount').textContent=entries.length+' / '+objectEntries.length;
  const body=document.getElementById('otbody'),focused=body.contains(document.activeElement)?document.activeElement.dataset.objectId:null;body.replaceChildren();
  for(const item of entries){const row=document.createElement('tr');

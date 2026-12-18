@@ -1,0 +1,3 @@
+sessionEventHub manages buffered subscriber channels for real-time CollaborationEvent notifications without blocking slow consumers.
+sessionPresenceStore tracks the last-seen UTC timestamp for each active participant ID.
+handleSessionEvents serves GET /events/stream as Server-Sent Events (SSE), emitting an initial connected event, retry hint, periodic keepalive pings and collaboration events whenever session state changes.

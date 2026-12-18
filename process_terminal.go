@@ -3,6 +3,7 @@ package main
 import (
  "encoding/base64"
  "encoding/json"
+ "errors"
  "fmt"
  "math"
  "os"
@@ -34,7 +35,7 @@ func (obj *ObjectServer) processTerminalMethod(name string,args []Value) Value {
  case "terminalWrite:":
   if len(args)!=1 || args[0].Kind!="string" { panic(signalError{msg:"Terminal write requires text"}) } else {}
   terminal:=processTerminalFile(state)
-  if err:=terminal.SetWriteDeadline(time.Now().Add(time.Second));err!=nil { panic(signalError{msg:"Prepare terminal input: "+err.Error()}) } else {}
+  if err:=terminal.SetWriteDeadline(time.Now().Add(time.Second));err!=nil && !errors.Is(err,os.ErrNoDeadline) { panic(signalError{msg:"Prepare terminal input: "+err.Error()}) } else {}
   count,err:=terminal.Write([]byte(args[0].Str))
   if err!=nil { panic(signalError{msg:fmt.Sprintf("Terminal wrote %d of %d input bytes: %v",count,len(args[0].Str),err)}) } else { return NumVal(float64(count)) }
  default:

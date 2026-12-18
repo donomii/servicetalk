@@ -371,12 +371,18 @@ type MCPToolArguments struct {
 	Kind string `json:"kind,omitempty"`
 	Binding string `json:"binding,omitempty"`
 	Text string `json:"text,omitempty"`
+	Focus string `json:"focus,omitempty"`
 	Value *Value `json:"value,omitempty"`
 	ExpectedRevision *int64 `json:"expectedRevision,omitempty"`
 	Code string `json:"code,omitempty"`
 	ObjectID string `json:"objectId,omitempty"`
 	Method string `json:"method,omitempty"`
 	Args []Value `json:"args,omitempty"`
+	Class string `json:"class,omitempty"`
+	Source string `json:"source,omitempty"`
+	Digest string `json:"digest,omitempty"`
+	From string `json:"from,omitempty"`
+	To string `json:"to,omitempty"`
 }
 
 type MCPContent struct {
@@ -476,6 +482,7 @@ type SessionRequest struct {
  Kind string `json:"kind,omitempty"`
  Binding string `json:"binding,omitempty"`
  Text string `json:"text,omitempty"`
+ Focus string `json:"focus,omitempty"`
  Value *Value `json:"value,omitempty"`
  ExpectedRevision *int64 `json:"expectedRevision,omitempty"`
 }
@@ -484,7 +491,17 @@ type SessionParticipantDescription struct {
  Name string `json:"name"`
  Kind string `json:"kind"`
  Active bool `json:"active"`
+ Status string `json:"status,omitempty"`
+ Focus string `json:"focus,omitempty"`
+ LastSeen *time.Time `json:"lastSeen,omitempty"`
  WorkspaceID string `json:"workspaceId,omitempty"`
+}
+type CollaborationEvent struct {
+ Type string `json:"type"`
+ Sequence int64 `json:"sequence,omitempty"`
+ ParticipantID string `json:"participantId,omitempty"`
+ Detail string `json:"detail,omitempty"`
+ At time.Time `json:"at"`
 }
 type SessionPublication struct {
  Name string `json:"name"`
@@ -629,6 +646,7 @@ type SourceRequest struct {
  Digest string `json:"digest"`
  Revision string `json:"revision"`
  Message string `json:"message"`
+ ParticipantID string `json:"participantId,omitempty"`
 }
 type SourceRevision struct {
  ID string `json:"id"`
@@ -641,6 +659,8 @@ type SourceResponse struct {
  Source string `json:"source"`
  Digest string `json:"digest"`
  ReadOnly bool `json:"readOnly"`
+ Conflict bool `json:"conflict,omitempty"`
+ Classes []string `json:"classes,omitempty"`
  Revisions []SourceRevision `json:"revisions"`
  HistoricalSource string `json:"historicalSource"`
  Diff string `json:"diff"`

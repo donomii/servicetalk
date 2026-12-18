@@ -1,0 +1,3 @@
+ResourceMark fields are label, url, kind, notes and createdBy.
+label:url:kind: sets the mark's display label, target URL and resource category.
+printString formats label, kind and url. inspectorMetadata exposes all five string properties for the inspector UI.

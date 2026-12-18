@@ -28,6 +28,7 @@ async function refreshServices(){
  if(serviceRefreshBusy)return;else{}serviceRefreshBusy=true;
  try{const registry=await fetch('/registry').then(response=>response.json()),select=document.getElementById('service-select');select.replaceChildren();
   for(const entry of registry.registry||[]){if(entry.className!=='Service')continue;else{}let label=entry.id;try{const name=await inspectorCall(entry.id,'name',[]);if(name.str)label=name.str;else{}}catch(error){}const option=toolElement('option',label+' · '+entry.id.slice(0,8));option.value=entry.id;select.append(option);}
+  if(!select.options.length){const empty=toolElement('option','No services yet');empty.value='';select.append(empty);}else{}
   if([...select.options].some(option=>option.value===serviceID))select.value=serviceID;else serviceID=select.value;
   document.getElementById('service-content').hidden=!serviceID;if(serviceID)await readServiceStatus();else serviceMessage('Create a named service to prepare its first version.');
   const navigation=await fetch('/navigation').then(response=>response.json()),choices=document.getElementById('service-class-choices');choices.replaceChildren();for(const name of [...new Set((navigation.methods||[]).map(item=>item.class))].sort()){const option=toolElement('option',name);option.value=name;choices.append(option);}
@@ -40,7 +41,7 @@ async function readServiceStatus(){
 }
 async function createService(){
  const name=document.getElementById('service-name').value.trim();if(!name){serviceMessage('Enter a service name.');return;}else{}
- try{const created=await performInteraction({kind:'eval',code:'Service new'});if(created.error)throw Error(created.error);else{}serviceID=created.result.objid;await serviceSend('name:',[{kind:'string',str:name}]);await refreshServices();serviceMessage('Created '+name+'. Prepare its first version.');renderResult(document.getElementById('service-result'),created);}catch(error){serviceMessage(error.message);}
+ try{const created=await performInteraction({kind:'eval',code:'Service new'});if(created.error)throw Error(created.error);else{}serviceID=created.result.objid;await serviceSend('name:',[{kind:'string',str:name}]);document.getElementById('service-name').value='';await refreshServices();serviceMessage('Created '+name+'.');}catch(error){serviceMessage(error.message);}
 }
 async function prepareServiceClass(){const name=document.getElementById('service-class').value.trim();if(!name){serviceMessage('Enter a class name.');return;}else{}await prepareService('prepareClass:',name);}
 async function prepareServiceSource(){const source=document.getElementById('service-source').value;if(!source.trim()){serviceMessage('Enter a definition.');return;}else{}await prepareService('prepareSource:',source);}
@@ -56,7 +57,7 @@ function serviceCheckArguments(){
 }
 async function selectServiceCandidate(id){
  const generation=serviceStatus?.generations?.find(item=>item.id===id);serviceSignatures={};document.getElementById('service-method-choices').replaceChildren();if(!generation?.target)return;else{}
- try{const inspection=await fetch('/relationships?id='+encodeURIComponent(generation.target)).then(response=>response.json());if(document.getElementById('service-candidate').value!==id)return;else{}serviceSignatures=inspection.methodSignatures||{};for(const name of (inspection.methods||[]).sort()){const option=toolElement('option',name);option.value=name;document.getElementById('service-method-choices').append(option);}serviceCheckArguments();}catch(error){serviceMessage(error.message);}
+ try{const inspection=await fetch('/relationships?id='+encodeURIComponent(generation.target)).then(response=>response.json());if(document.getElementById('service-candidate').value!==id)return;else{}serviceSignatures=inspection.methodSignatures||{};const list=document.getElementById('service-method-choices');list.replaceChildren();for(const name of [...new Set(inspection.methods||[])].sort()){const option=toolElement('option',name);option.value=name;list.append(option);}serviceCheckArguments();}catch(error){serviceMessage(error.message);}
 }
 async function checkServiceCandidate(event){
  event.preventDefault();event.submitter.disabled=true;

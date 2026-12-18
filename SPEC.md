@@ -96,8 +96,8 @@ Every coordinator serves `/mcp` alongside the browser interface. Clients use
 Streamable HTTP JSON-RPC with protocol version `2025-06-18`. `initialize`
 returns server information and the tools capability; `ping` returns an empty
 object; `tools/list` describes available tools and their argument schemas.
-Accepted notifications receive HTTP 202 with no body. Requests receive one
-JSON response. GET returns 405 because no SSE stream is offered. An Origin
+Accepted notifications receive HTTP 202 with no body. POST requests receive one
+JSON response. GET opens an SSE notification stream (`text/event-stream`) emitting JSON-RPC `notifications/servicetalk/collaboration` events when collaboration state or sources change; other HTTP methods return 405. An Origin
 header, when present, must match the coordinator host. Unsupported explicit
 protocol versions are rejected. Requests are bounded by `SMT_NATS_MAX_CALL_BYTES`.
 Oversized bodies return HTTP 413. Invalid JSON/UTF-8 and invalid JSON-RPC
@@ -122,9 +122,19 @@ Tool calls use `tools/call` with a name and argument object:
   ordinary ServiceTalk Value objects. It returns the result Value as JSON text.
   Optional participantId attributes the call and retains its typed result in
   that participant's workspace, returning InteractionResult instead.
-- `session` requires an action: status, join, leave, publish, unpublish, bind
-  or note. It accepts the SessionRequest fields documented under Shared sessions
-  below and returns the session snapshot.
+- `session` requires an action: status, join, leave, publish, unpublish, bind,
+  note, focus or heartbeat. It accepts the SessionRequest fields documented under
+  Shared sessions below and returns the session snapshot.
+- `workspace_context` accepts optional `participantId` and returns a compact
+  bundle of `session`, `pinnedRoots` and `objectCount`.
+- `source_list` returns navigable class names.
+- `source_read` requires `class` and returns its `SourceResponse` (`source`,
+  `digest`, `readOnly`, `revisions`).
+- `source_write` requires `class`, `source` and `digest` (CAS), plus optional
+  `participantId`, and saves the class definition or returns `conflict: true`
+  with current source and digest.
+- `refactor_preview` requires `from` and `to` (plus optional `class`) and
+  returns `RefactorResponse` candidate edits and digests.
 - `metrics` takes no arguments and returns registry/root/worker counts, local
   runtime counters and coordinator spawn/pulse counters.
 
@@ -566,3 +576,9 @@ The header Join session button opens the shared-session panel. Your name and Joi
 Successful results offer Share in session, which opens the session panel. After joining, choose a retained result and give it a shared name; Share result uses expected revision zero. Replace selects an existing board entry and remembers its displayed revision; refresh never silently advances that expectation. Replace shared result submits the chosen typed value. Unshare uses the observed revision and leaves a visible removed-name entry with Restore. Conflicts remain visible without discarding the form. Use in Playground binds the publication into the participant workspace, inserts that variable and closes the panel. A publication label unsuitable as a variable uses a sanitized shared_ binding. Class-labelled Inspect links open the normal inspector after closing the panel, with object identity available as supporting information. Leave a note appears for joined participants and appends its text with attribution; it clears after success. Long names are bounded in the header, content wraps within panels and the board/participant columns stack on narrow screens.
 
 Integration tests use two clients with independent scratch names, shared Counter identity and concurrent mutations; race updates at one publication revision; verify retention after the publisher leaves and result-handle isolation; exercise MCP notes and direct revision validation; and hold one participant on I/O while another continues using the Session during a pending publication binding.
+
+Real-time event push and presence: GET /events/stream serves Server-Sent Events (SSE) with an initial connected event, 25s keepalive comments and collaboration events (CollaborationEvent: type, sequence, participantId, detail, at) emitted whenever session actions or participant interactions occur. SessionRequest additionally accepts action heartbeat and focus (with focus bounded to 200 bytes). SessionParticipant retains focus (readable/writable via focus and focus:), and SessionParticipantDescription reports status (active, idle or disconnected), focus and lastSeen. Participant activity, heartbeats and focus updates refresh lastSeen; participants idle past SMT_SESSION_IDLE_MS (default 30000ms) report status idle, and participants inactive past SMT_SESSION_PRESENCE_TTL_MS (default 120000ms, 0 disables expiry) are automatically marked left and disconnected. The browser Session UI subscribes to /events/stream instead of polling every two seconds, sends periodic heartbeats while visible, updates participant focus when inspecting objects, and displays participant status and clickable focus links.
+
+CAS source updates and shared resource marks: POST /source accepts action list (returning navigable class names in SourceResponse.classes) and optional participantId. SourceResponse includes conflict (true when save or commit encounters a digest mismatch alongside the current Source and Digest). Successful source save and commit emit source.save and source.commit CollaborationEvents and record attributed session activity when participantId is provided. ResourceMark provides label, url, kind, notes and createdBy properties for pinning external or runtime resources onto the shared session board.
+
+Collaborative Web Workbench UI: A live presence bar below the page heading shows active human and AI participants, their active/idle status dot and clickable focus links. Participant rows offer @Mention to insert @Name into the note input; activity details highlight @mentions and link known object IDs to the inspector. The source editor sends participantId on save and commit, updates participant focus to class:<name> when opened, and on CAS conflicts previews the latest server source with Restore into editor updating the base digest.

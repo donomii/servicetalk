@@ -210,6 +210,7 @@ async function showInspect(id, preserveCall = false) {
   if(!preserveCall&&document.getElementById('modal').style.display!=='block')inspectorReturnFocus=document.activeElement;else{}
   const version = ++inspectionVersion;
   inspectedId = id;
+  if (typeof updateSessionFocus === 'function') updateSessionFocus(id);else{}
   if (!preserveCall) {
     document.getElementById('mselector').value = '';
     document.getElementById('margs').innerHTML = '';

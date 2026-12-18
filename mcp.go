@@ -15,7 +15,7 @@ import (
 
 const mcpVersion = "2025-06-18"
 
-// handleMCP serves stateless Streamable HTTP: JSON responses, no SSE stream.
+// handleMCP serves Streamable HTTP: JSON responses on POST and SSE notifications on GET.
 func (c *Coordinator) handleMCP(w http.ResponseWriter, r *http.Request) {
 	if origin := r.Header.Get("Origin"); origin != "" {
 		if parsed, err := url.Parse(origin); err != nil || parsed.Host != r.Host {
@@ -27,15 +27,61 @@ func (c *Coordinator) handleMCP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Non-browser MCP clients normally omit Origin.
 	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	} else if version := r.Header.Get("MCP-Protocol-Version"); version != "" && version != mcpVersion {
+	if version := r.Header.Get("MCP-Protocol-Version"); version != "" && version != mcpVersion {
 		http.Error(w, "unsupported MCP protocol version: "+version, http.StatusBadRequest)
 		return
-	} else {
+	} else if r.Method == http.MethodGet {
+		c.streamMCPEvents(w, r)
+	} else if r.Method == http.MethodPost {
 		c.readMCP(w, r)
+	} else {
+		w.Header().Set("Allow", "GET, POST")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (c *Coordinator) streamMCPEvents(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	flusher, _ := w.(http.Flusher)
+	id, ch := c.sessionEvents.subscribe()
+	defer c.sessionEvents.unsubscribe(id)
+	if _, err := fmt.Fprint(w, "retry: 2000\n\n"); err != nil {
+		return
+	} else {}
+	if flusher != nil {
+		flusher.Flush()
+	} else {}
+	ticker := time.NewTicker(25 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case event, ok := <-ch:
+			if !ok {
+				return
+			} else {}
+			payload, err := json.Marshal(struct {
+				JSONRPC string             `json:"jsonrpc"`
+				Method  string             `json:"method"`
+				Params  CollaborationEvent `json:"params"`
+			}{JSONRPC: "2.0", Method: "notifications/servicetalk/collaboration", Params: event})
+			if err != nil {
+				continue
+			} else if _, err := fmt.Fprintf(w, "event: message\ndata: %s\n\n", string(payload)); err != nil {
+				return
+			} else if flusher != nil {
+				flusher.Flush()
+			} else {}
+		case <-ticker.C:
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return
+			} else if flusher != nil {
+				flusher.Flush()
+			} else {}
+		}
 	}
 }
 
@@ -144,8 +190,12 @@ func validateMCPArguments(name string, raw json.RawMessage) error {
 	case "eval": required,optional = []string{"code"},[]string{"participantId"}
 	case "inspect": required = []string{"objectId"}
 	case "call": required, optional = []string{"objectId", "method"}, []string{"args","participantId"}
-	case "session": required,optional = []string{"action"},[]string{"participantId","name","kind","value","expectedRevision","binding","text"}
-	case "objects", "metrics":
+	case "session": required,optional = []string{"action"},[]string{"participantId","name","kind","value","expectedRevision","binding","text","focus"}
+	case "source_read": required = []string{"class"}
+	case "source_write": required, optional = []string{"class", "source", "digest"}, []string{"participantId"}
+	case "refactor_preview": required, optional = []string{"from", "to"}, []string{"class"}
+	case "workspace_context": optional = []string{"participantId"}
+	case "objects", "metrics", "source_list":
 	default: return fmt.Errorf("unknown ServiceTalk tool %q", name)
 	}
 	if len(raw) == 0 {
@@ -210,9 +260,33 @@ func (c *Coordinator) runMCPTool(name string, args MCPToolArguments) (string, er
 	} else {}
 	switch name {
 	case "session":
-		result:=c.runSession(SessionRequest{Action:args.Action,ParticipantID:args.ParticipantID,Name:args.Name,Kind:args.Kind,Value:args.Value,ExpectedRevision:args.ExpectedRevision,Binding:args.Binding,Text:args.Text})
+		result:=c.runSession(SessionRequest{Action:args.Action,ParticipantID:args.ParticipantID,Name:args.Name,Kind:args.Kind,Value:args.Value,ExpectedRevision:args.ExpectedRevision,Binding:args.Binding,Text:args.Text,Focus:args.Focus})
 		body,err:=json.Marshal(result)
 		if result.Error!="" { return string(body),fmt.Errorf("%s",string(body)) } else { return string(body),err }
+	case "workspace_context":
+		session := c.runSession(SessionRequest{Action: "status", ParticipantID: args.ParticipantID})
+		bundle := struct {
+			Session     SessionResponse `json:"session"`
+			PinnedRoots []string        `json:"pinnedRoots"`
+			ObjectCount int             `json:"objectCount"`
+		}{Session: session, PinnedRoots: c.rootSnapshot(), ObjectCount: len(c.objectSnapshot())}
+		body, err := json.Marshal(bundle)
+		return string(body), err
+	case "source_list":
+		body, err := json.Marshal(c.sourceRequest(SourceRequest{Action: "list"}))
+		return string(body), err
+	case "source_read":
+		result := c.sourceRequest(SourceRequest{Action: "read", Class: args.Class})
+		body, err := json.Marshal(result)
+		if result.Error != "" { return string(body), fmt.Errorf("%s", string(body)) } else { return string(body), err }
+	case "source_write":
+		result := c.sourceRequest(SourceRequest{Action: "save", Class: args.Class, Source: args.Source, Digest: args.Digest, ParticipantID: args.ParticipantID})
+		body, err := json.Marshal(result)
+		if result.Error != "" { return string(body), fmt.Errorf("%s", string(body)) } else { return string(body), err }
+	case "refactor_preview":
+		result := refactorPreview(RefactorRequest{From: args.From, To: args.To, Class: args.Class})
+		body, err := json.Marshal(result)
+		return string(body), err
 	case "eval":
 		if id, err := c.ensureWorkspace(); err != nil {
 			return "", err
@@ -270,7 +344,12 @@ const mcpTools = `{"tools":[
 {"name":"objects","description":"List registered objects with IDs, class names and NATS subjects.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
 {"name":"inspect","description":"Inspect fields, methods, active calls, waits, host/PID/worker placement, and a sampled reference path from a GC root.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{"objectId":{"type":"string"}},"required":["objectId"],"additionalProperties":false}},
 {"name":"call","description":"Send a method to an object. Arguments use ServiceTalk Value objects (kind and num/str/objid/bool/char). Can perform side effects.","inputSchema":{"type":"object","properties":{"objectId":{"type":"string"},"method":{"type":"string"},"participantId":{"type":"string"},"args":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["number","string","objid","bool","character","nil"]},"num":{"type":"number"},"str":{"type":"string"},"objid":{"type":"string"},"bool":{"type":"boolean"},"char":{"type":"integer","minimum":0,"maximum":1114111}},"required":["kind"],"additionalProperties":false}}},"required":["objectId","method"],"additionalProperties":false}},
-{"name":"session","description":"Join the shared object pool as a human or agent; inspect participants, publications and activity; publish with expectedRevision, bind into your workspace, leave an attributed note, or leave. Participant IDs are attribution, not authentication. Use participantId on eval/call for isolated scratch bindings and attributed activity.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["status","join","leave","publish","unpublish","bind","note"]},"participantId":{"type":"string"},"name":{"type":"string"},"kind":{"type":"string","enum":["human","agent"]},"binding":{"type":"string"},"text":{"type":"string","maxLength":2000},"expectedRevision":{"type":"integer","minimum":0},"value":{"type":"object","properties":{"kind":{"type":"string","enum":["number","string","objid","bool","character","nil"]},"num":{"type":"number"},"str":{"type":"string"},"objid":{"type":"string"},"bool":{"type":"boolean"},"char":{"type":"integer"}},"required":["kind"],"additionalProperties":false}},"required":["action"],"additionalProperties":false}},
+{"name":"session","description":"Join the shared object pool as a human or agent; inspect participants, publications and activity; publish with expectedRevision, bind into your workspace, update focus or heartbeat, leave an attributed note, or leave. Participant IDs are attribution, not authentication. Use participantId on eval/call for isolated scratch bindings and attributed activity.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["status","join","leave","publish","unpublish","bind","note","focus","heartbeat"]},"participantId":{"type":"string"},"name":{"type":"string"},"kind":{"type":"string","enum":["human","agent"]},"binding":{"type":"string"},"text":{"type":"string","maxLength":2000},"focus":{"type":"string","maxLength":200},"expectedRevision":{"type":"integer","minimum":0},"value":{"type":"object","properties":{"kind":{"type":"string","enum":["number","string","objid","bool","character","nil"]},"num":{"type":"number"},"str":{"type":"string"},"objid":{"type":"string"},"bool":{"type":"boolean"},"char":{"type":"integer"}},"required":["kind"],"additionalProperties":false}},"required":["action"],"additionalProperties":false}},
+{"name":"workspace_context","description":"Read a compact snapshot of the shared session (participants, presence, board publications, recent activity), pinned GC roots and object count.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{"participantId":{"type":"string"}},"additionalProperties":false}},
+{"name":"source_list","description":"List navigable class names in the source browser.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+{"name":"source_read","description":"Read a class definition, its CAS digest, read-only status and Git history.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{"class":{"type":"string"}},"required":["class"],"additionalProperties":false}},
+{"name":"source_write","description":"Save a class definition using compare-and-swap on the expected digest. Conflicts return conflict=true with the current source and digest.","inputSchema":{"type":"object","properties":{"class":{"type":"string"},"source":{"type":"string"},"digest":{"type":"string"},"participantId":{"type":"string"}},"required":["class","source","digest"],"additionalProperties":false}},
+{"name":"refactor_preview","description":"Preview a selector rename across navigable class files, returning candidate sources and CAS digests for source_write.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"},"class":{"type":"string"}},"required":["from","to"],"additionalProperties":false}},
 {"name":"metrics","description":"Read coordinator spawn and pulse counts, errors and latency totals.","annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{},"additionalProperties":false}}
 ]}`
 

@@ -11,7 +11,20 @@ async function loadWorkbench(){
   document.getElementById('workbench-status').textContent='';
  }catch(error){document.getElementById('workbench-status').textContent=error.message;}
 }
+function closeAllToolPanels(){
+ closeSessionTools();
+ if(typeof closeNavigation==='function')closeNavigation();else{}
+ if(typeof closeSource==='function')closeSource();else{}
+ if(typeof closeDebugger==='function')closeDebugger();else{}
+ if(typeof closeTrace==='function')closeTrace();else{}
+ if(typeof closeWiring==='function')closeWiring();else{}
+ if(typeof closeExamples==='function')closeExamples();else{}
+ if(typeof toolEditorState!=='undefined'&&toolEditorState&&typeof closeToolEditor==='function')closeToolEditor();else{}
+ const shelf=document.getElementById('result-shelf');if(shelf)shelf.hidden=true;else{}
+ const rec=document.getElementById('recording-panel');if(rec)rec.hidden=true;else{}
+}
 async function runWorkbenchTool(tool){
+ if(tool.action!=='record'&&tool.action!=='inspect'&&tool.action!=='call')closeAllToolPanels();else{}
  switch(tool.action){
   case 'results':showResultShelf();break;
   case 'record':toggleRecording();break;

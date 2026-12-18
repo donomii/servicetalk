@@ -47,7 +47,7 @@ func TestMCPProtocol(t *testing.T) {
 func TestMCPHTTPNegotiation(t *testing.T) {
 	c := &Coordinator{}
 	for _, tc := range []struct{ method, origin, version string; status int }{
-		{http.MethodGet, "", "", 405},
+		{http.MethodPut, "", "", 405},
 		{http.MethodPost, "https://elsewhere.invalid", "", 403},
 		{http.MethodPost, "", "unsupported", 400},
 	} {

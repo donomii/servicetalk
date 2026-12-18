@@ -21,9 +21,10 @@ async function debugAPI(request) {
 }
 function closeDebugger() {document.getElementById('debugger-panel').hidden=true;clearTimeout(debuggerPoll);debuggerVersion++;}
 async function openDebugger(id=debuggerTarget,methods=[],signatures={}) {
- if(!id)return;else{}
- closeM();debuggerTarget=id;debuggerState=null;clearTimeout(debuggerPoll);const version=++debuggerVersion;
+ if(!id){id=inspectedId||(typeof objectEntries!=='undefined'?(objectEntries.find(item=>!item.className.startsWith('__')&&(typeof runtimePlumbingClasses==='undefined'||!runtimePlumbingClasses.has(item.className)))?.id||''):'');}else{}
  const panel=document.getElementById('debugger-panel');panel.hidden=false;
+ if(!id){document.getElementById('debugger-target').textContent='Native method debugger';document.getElementById('debugger-status').textContent='Inspect a live object first to debug its methods.';return;}else{}
+ closeM();debuggerTarget=id;debuggerState=null;clearTimeout(debuggerPoll);const version=++debuggerVersion;
  document.getElementById('debugger-target').textContent='Native method debugger · '+id;
  const select=document.getElementById('debugger-method');select.replaceChildren();
  try {

@@ -18,11 +18,7 @@ func signalJobGroup(command *exec.Cmd,signal os.Signal) error {
 }
 
 func configureTerminalIO(terminal *os.File) error {
- raw,err:=terminal.SyscallConn()
- if err!=nil { return err } else {}
- var configureErr error
- err=raw.Control(func(fd uintptr){configureErr=syscall.SetNonblock(int(fd),true)})
- if err!=nil { return err } else { return configureErr }
+ if terminal==nil { return os.ErrInvalid } else { return nil }
 }
 
 func resizeTerminal(terminal *os.File,columns,rows uint16) error {

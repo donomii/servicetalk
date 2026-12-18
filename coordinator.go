@@ -77,6 +77,8 @@ type Coordinator struct {
 	trace traceBuffer
 	traceEnabled atomic.Bool
 	sources sourceStore
+	sessionEvents sessionEventHub
+	sessionPresence sessionPresenceStore
 }
 
 // Mode constants for runCoordinator.  "serve" blocks forever (daemon / web
@@ -106,6 +108,7 @@ func (c *Coordinator) newHTTPHandler(token string) http.Handler {
 	mux.HandleFunc("/eval", c.handleEval)
 	mux.HandleFunc("/workspace", c.handleObjectWorkspace)
 	mux.HandleFunc("/session", c.handleSession)
+	mux.HandleFunc("/events/stream", c.handleSessionEvents)
 	mux.HandleFunc("/interaction", c.handleInteraction)
 	mux.HandleFunc("/result", c.handleResult)
 	mux.HandleFunc("/recording", c.handleRecording)

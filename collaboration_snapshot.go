@@ -30,7 +30,7 @@ func (obj *ObjectServer) collaborationSnapshot() Value {
  names:=map[string]string{}
  for _,reference:=range obj.collaborationElements(fields["participants"]) {
   item:=obj.collaborationFields(reference)
-  participant:=SessionParticipantDescription{ID:reference.ObjID,Name:item["name"].Str,Kind:item["kind"].Str,Active:item["active"].Bool,WorkspaceID:item["workspace"].ObjID}
+  participant:=SessionParticipantDescription{ID:reference.ObjID,Name:item["name"].Str,Kind:item["kind"].Str,Active:item["active"].Bool,Focus:item["focus"].Str,WorkspaceID:item["workspace"].ObjID}
   response.Participants=append(response.Participants,participant);names[participant.ID]=participant.Name
  }
  for name,reference:=range obj.collaborationFields(fields["board"]) {

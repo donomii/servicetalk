@@ -78,11 +78,11 @@ function renderResult(container,result){
   container.appendChild(display);
   if(!result.handle)return;else{}
   const bar=document.createElement('div');bar.className='result-actions';const status=document.createElement('span');status.className='result-status';status.setAttribute('role','status');
-  bar.appendChild(navButton('Use in Playground',()=>{code.setRangeText((result.participantId||'')===currentParticipantID()?result.handle:valueExpression(result.result),code.selectionStart,code.selectionEnd,'select');closeM();closeExamples();closeSessionTools();document.getElementById('result-shelf').hidden=true;document.getElementById('recording-panel').hidden=true;code.focus();}));
-  if(result.request&&['eval','call','workspace'].includes(result.request.kind)){const save=navButton('Save as example',async()=>{save.disabled=true;try{await saveInteractionExample(result,status);}finally{save.disabled=false;}});bar.appendChild(save);}else{}
   bar.appendChild(navButton('Share in session',()=>shareResultInSession(result)));
-  const more=document.createElement('details');more.className='result-more';const summary=document.createElement('summary');summary.textContent='More actions';more.appendChild(summary);
+  const more=document.createElement('details');more.className='result-more';const summary=document.createElement('summary');summary.textContent='More';more.appendChild(summary);
   const extra=document.createElement('div');extra.className='result-actions';more.appendChild(extra);
+  extra.appendChild(navButton('Use in Playground',()=>{code.setRangeText((result.participantId||'')===currentParticipantID()?result.handle:valueExpression(result.result),code.selectionStart,code.selectionEnd,'select');closeM();closeExamples();closeSessionTools();document.getElementById('result-shelf').hidden=true;document.getElementById('recording-panel').hidden=true;code.focus();}));
+  if(result.request&&['eval','call','workspace'].includes(result.request.kind)){const save=navButton('Save as example',async()=>{save.disabled=true;try{await saveInteractionExample(result,status);}finally{save.disabled=false;}});extra.appendChild(save);}else{}
   extra.appendChild(navButton('Pick as argument',()=>{pickedResult=result.handle;extra.querySelector('.picked-status').textContent='Selected';document.getElementById('result-shelf').hidden=true;}));
   const picked=document.createElement('span');picked.className='picked-status';extra.appendChild(picked);
   const name=document.createElement('input');name.placeholder='Name this result';name.setAttribute('aria-label','Name this result');
