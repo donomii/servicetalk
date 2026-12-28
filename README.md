@@ -1,0 +1,120 @@
+# ServiceTalk
+
+**Smalltalk all the way down, and all the way up.**
+
+A small proof of concept for microservice talk: ordinary Smalltalk messages cross
+process boundaries over HTTP. A counter is an object in one Pharo VM. A façade
+in a second VM sends it messages. A third Smalltalk VM acts as the client.
+Zinc's HTTP server/client, JSON handling, the remote-object proxy, and the service
+logic all run in Smalltalk. The native Pharo VM supplies the underlying runtime
+and OS primitives.
+
+```smalltalk
+remote := STRemoteObject at: 'http://127.0.0.1:19082'.
+remote value.          "0"
+remote addTwice: 3.    "6 — two HTTP calls from the façade to the counter"
+remote value.          "6"
+```
+
+## Run the demo
+
+Requires Linux x86_64, Bash, and Python 3.11 or newer. No pip packages are needed.
+Make is optional. Setup downloads about 90 MiB of pinned Pharo image/VM archives.
+
+```sh
+cd ~/servicetalk
+./scripts/setup
+./scripts/demo
+```
+
+The demo chooses free loopback ports, starts the two service VMs, runs the
+Smalltalk client, and stops both services. Expected client output (key order may
+vary):
+
+```json
+{"before":0,"after":6,"expected":6}
+```
+
+For long-running services, use two terminals:
+
+```sh
+./scripts/serve counter 19081
+./scripts/serve facade 19082 http://127.0.0.1:19081
+```
+
+Then run `./scripts/client` in a third terminal. Each invocation adds six to the
+counter. Use Ctrl-C in the service terminals to stop them. The optional client
+argument is the façade's base URL.
+
+## Messages on the wire
+
+`GET /health` returns `{"status":"ok"}`. `POST /messages` accepts a selector
+and a JSON array of arguments:
+
+```sh
+curl -H 'Content-Type: application/json' \
+  -d '{"selector":"addTwice:","arguments":[3]}' \
+  http://127.0.0.1:19082/messages
+```
+
+The response is `{"result":6}` for a fresh counter. Counter messages are `value`
+and `add:`; façade messages are `value` and `addTwice:`. Amounts must be integers
+from 0 to 1,000,000. Each service has its own in-memory receiver and a sequential
+mailbox. HTTP requests enqueue messages and wait for their results.
+
+The proxy subclasses `ProtoObject`; `doesNotUnderstand:` forwards messages to
+HTTP. `send:withArguments:` is also available explicitly when a selector
+collides with a method implemented by the proxy. Only the server's exported
+selectors are callable. No Smalltalk source code is evaluated from requests.
+
+Errors use `{"error":"..."}` with these statuses:
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Malformed JSON/envelope or wrong argument count |
+| 404 | Unknown route or unexported selector |
+| 405 | Wrong HTTP method |
+| 413 | Message exceeds the 4 KiB application limit |
+| 422 | Receiver rejects the argument or raises an error |
+| 502 | Downstream service fails, is unavailable, or times out |
+
+## Source and history
+
+`src/ServiceTalk.st` contains the entire PoC implementation (about 200 lines).
+`scripts/serve.st` and `scripts/client.st` are the Smalltalk entry points. The
+shell/Python scripts only install, launch, or test the Smalltalk processes.
+
+The full Pharo source tree is in `vendor/pharo`. Its **37,605-commit development
+history is merged without squashing**. Snapshot branch tags and namespaced
+release tags retain **38,664 original commits** across all upstream refs.
+See [UPSTREAM.md](UPSTREAM.md) for provenance, licenses, exact revisions,
+history browsing, and the distinction between the vendored development source
+and the prebuilt Pharo 13 runtime used by this demo.
+
+## Test
+
+```sh
+make test
+# Or, without Make:
+python3 tests/verify-history.py
+python3 tests/integration.py
+```
+
+Tests start independent VMs on ephemeral ports and clean them up. They cover
+state, a Smalltalk client, service-to-service calls, concurrent messages,
+validation, exported selectors, downstream failure and recovery, and preservation
+of upstream Git history.
+
+## PoC boundaries
+
+Services bind to IPv4 loopback. This is a local experiment with no authentication,
+TLS, discovery, persistence, or automatic retries. State resets when the counter
+process restarts. Network operations have a two-second timeout. A failed call can
+have an unknown outcome; `addTwice:` comprises two independent updates, so it is
+not atomic and may partially succeed. Calls from other clients can interleave
+between those updates. The 4 KiB check occurs after Zinc reads the request; it is
+an application limit, not a hardened transport-level memory limit.
+
+Results travel by JSON value; distributed object identity, references, callbacks,
+method migration, and arbitrary remote evaluation are outside this small demo.
+The mailbox is unbounded, and circular synchronous service calls can deadlock.

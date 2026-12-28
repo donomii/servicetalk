@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Install pinned Pharo artifacts locally; no system packages or pip needed."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def install(name, artifact, runtime):
+    archive = runtime / f'{name}.zip'
+    if not archive.exists():
+        print(f'Downloading {artifact["url"]}', flush=True)
+        partial = archive.with_suffix('.part')
+        try:
+            with urllib.request.urlopen(artifact['url'], timeout=60) as response, partial.open('wb') as output:
+                shutil.copyfileobj(response, output)
+            partial.replace(archive)
+        finally:
+            partial.unlink(missing_ok=True)
+    with archive.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if digest != artifact['sha256']:
+        raise SystemExit(f'Checksum mismatch for {archive}; remove it and retry.')
+    destination = runtime / name
+    with zipfile.ZipFile(archive) as source:
+        for item in source.infolist():
+            target = (destination / item.filename).resolve()
+            if not target.is_relative_to(destination.resolve()):
+                raise SystemExit(f'Unsafe archive path: {item.filename}')
+        with tempfile.TemporaryDirectory(prefix=f'{name}-', dir=runtime) as stage:
+            source.extractall(stage)
+            for item in source.infolist():
+                mode = (item.external_attr >> 16) & 0o777
+                if mode:
+                    (Path(stage) / item.filename).chmod(mode)
+            if destination.exists():
+                shutil.rmtree(destination)
+            shutil.move(stage, destination)
+    print(f'Installed {name}; SHA-256 verified.', flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--directory', type=Path, default=ROOT / '.runtime')
+    runtime = parser.parse_args().directory.resolve()
+    if (platform.system(), platform.machine()) != ('Linux', 'x86_64'):
+        raise SystemExit('This setup script currently supports Linux x86_64.')
+    lock = json.loads((ROOT / 'runtime.lock.json').read_text())
+    runtime.mkdir(parents=True, exist_ok=True)
+    for name in ('image', 'vm'):
+        install(name, lock[name], runtime)
+    subprocess.run([str(runtime / 'vm/pharo'), '--headless', '--version'], check=True)
+    print('Ready. Run ./scripts/serve counter 19081')
+
+
+if __name__ == '__main__':
+    main()

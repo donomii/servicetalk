@@ -1,0 +1,11 @@
+{
+  "platform": "Linux-x86_64",
+  "image": {
+    "url": "https://files.pharo.org/image/130/Pharo13.0-SNAPSHOT.build.757.sha.471805b689.arch.64bit.zip",
+    "sha256": "bc38af0f0308a7f3e4533e145300678b1d5c01ecb210b34d50c81386ffba5b98"
+  },
+  "vm": {
+    "url": "https://files.pharo.org/vm/pharo-spur64-headless/Linux-x86_64/PharoVM-v10.3.13+0.b3d41c1-Linux-x86_64-bin.zip",
+    "sha256": "71d5ee39d749a44908fd52f8491a3829484c7049e3fc0e5120547bf003f208bc"
+  }
+}

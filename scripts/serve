@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+export ST_ROLE=${1:-counter}
+export ST_PORT=${2:-19081}
+export ST_PEER=${3:-http://127.0.0.1:19081}
+exec "$root/scripts/pharo" st --no-source "$root/src/ServiceTalk.st" "$root/scripts/serve.st"

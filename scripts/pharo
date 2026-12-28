@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+mapfile -t images < <(find "$root/.runtime/image" -maxdepth 1 -name '*.image' -print 2>/dev/null)
+if [[ ${#images[@]} != 1 || ! -x "$root/.runtime/vm/pharo" ]]; then
+    echo 'Run ./scripts/setup first.' >&2
+    exit 1
+fi
+mkdir -p "$root/.run"
+cd "$root/.run"
+exec "$root/.runtime/vm/pharo" --headless "${images[0]}" "$@"
