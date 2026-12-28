@@ -1,0 +1,5 @@
+.runtime/
+.run/
+PharoDebug.log
+*.fuel
+__pycache__/
