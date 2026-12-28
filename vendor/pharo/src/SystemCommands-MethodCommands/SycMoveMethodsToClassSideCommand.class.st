@@ -1,0 +1,39 @@
+"
+Move method to the class side.
+"
+Class {
+	#name : 'SycMoveMethodsToClassSideCommand',
+	#superclass : 'SycMethodRefactoringCommand',
+	#category : 'SystemCommands-MethodCommands',
+	#package : 'SystemCommands-MethodCommands'
+}
+
+{ #category : 'testing' }
+SycMoveMethodsToClassSideCommand >> canBeExecuted [
+
+	^ self hasContext and: [ self context isMethodSelected and: [ self context isInstanceSideMethodSelected ] ]
+]
+
+{ #category : 'execution' }
+SycMoveMethodsToClassSideCommand >> executeRefactoring [
+
+	(ReMoveMethodsToClassSideDriver scopes: self refactoringScopes methods: self methods) runRefactoring
+]
+
+{ #category : 'accessing' }
+SycMoveMethodsToClassSideCommand >> iconName [
+
+	^ #smallRedo
+]
+
+{ #category : 'accessing' }
+SycMoveMethodsToClassSideCommand >> name [
+
+	^ 'Move to class side'
+]
+
+{ #category : 'accessing' }
+SycMoveMethodsToClassSideCommand >> order [
+
+	^ 50
+]

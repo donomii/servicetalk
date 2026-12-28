@@ -1,0 +1,100 @@
+Class {
+	#name : 'BaselineOfKernel',
+	#superclass : 'BaselineOf',
+	#category : 'BaselineOfKernel',
+	#package : 'BaselineOfKernel'
+}
+
+{ #category : 'accessing' }
+BaselineOfKernel class >> additionalPackagesPackageNames [
+
+	^ self packagesOfGroupNamed: #AdditionalPackages
+]
+
+{ #category : 'accessing' }
+BaselineOfKernel class >> testsPackageNames [
+
+	^ self packagesOfGroupNamed: #Tests
+]
+
+{ #category : 'baselines' }
+BaselineOfKernel >> baseline: spec [
+
+	<baseline>
+	spec for: #common do: [
+		spec
+			baseline: 'Hermes' with: [ spec loads: #( 'Hermes' ) ];
+			baseline: 'Files-Tests' with: [
+				spec
+					className: 'BaselineOfFiles';
+					loads: #( 'Tests' ) ];
+			baseline: 'Zinc-Character-Encoding-Tests' with: [
+				spec
+					className: 'BaselineOfZincCharacterEncoding';
+					loads: #( 'Tests' ) ];
+			baseline: 'System-Platforms-Tests' with: [
+				spec
+					className: 'BaselineOfSystemPlatforms';
+					loads: #( 'Tests' ) ];
+			baseline: 'Collections-Tests' with: [
+				spec
+					className: 'BaselineOfCollections';
+					loads: #( 'KernelTests' ) ];
+			baseline: 'Announcements-Core-Tests' with: [
+				spec
+					className: 'BaselineOfAnnouncements';
+					loads: #( 'Tests' ) ];
+			baseline: 'SystemFinalization' with: [ spec loads: #( 'Tests' ) ];
+			package: 'Announcements-Core';
+			package: 'Collections-Abstract';
+			package: 'Collections-DoubleLinkedList';
+			package: 'Collections-Native';
+			package: 'Collections-Sequenceable';
+			package: 'Collections-Streams';
+			package: 'Collections-Strings';
+			package: 'Collections-Support';
+			package: 'Collections-Unordered';
+			package: 'Collections-Weak';
+			package: 'Files';
+			package: 'Kernel';
+			package: 'Kernel-CodeModel';
+			package: 'Kernel-BytecodeEncoders';
+			package: 'Transcript-NonInteractive';
+			package: 'PharoBootstrap-Initialization';
+			package: 'Shift-ClassBuilder';
+			package: 'System-Announcements';
+			package: 'System-CommandLineHandler';
+			package: 'System-Finalization';
+			package: 'System-Platforms';
+			package: 'System-SessionManager';
+			package: 'System-Support';
+			package: 'Zinc-Character-Encoding-Core';
+			package: 'System-Interpreter';
+			package: 'Clap-Core';
+			package: 'Clap-Commands-Pharo';
+			package: 'NumberParser';
+			package: 'ReflectionMirrors-Primitives';
+			package: 'System-Time';
+			package: 'Math-Operations-Extensions';
+			package: 'System-NumberPrinting';
+			package: 'Multilingual-Encodings';
+			package: 'Kernel-Tests';
+			package: 'Kernel-CodeModel-Tests';
+			package: 'System-Time-Tests'.
+
+		spec
+			group: 'Core'
+			with:
+				{ 'Announcements-Core'. 'Collections-Abstract'. 'Collections-DoubleLinkedList'. 'Collections-Native'. 'Collections-Sequenceable'.
+				'Collections-Streams'. 'Collections-Strings'. 'Collections-Support'. 'Collections-Unordered'. 'Collections-Weak'.
+				'Files'. 'Kernel'. 'Kernel-CodeModel'. 'Kernel-BytecodeEncoders'. 'Transcript-NonInteractive'. 'PharoBootstrap-Initialization'.
+				'Shift-ClassBuilder'. 'System-Announcements'. 'System-CommandLineHandler'. 'System-Finalization'. 'System-Platforms'.
+				'System-SessionManager'. 'System-Support'. 'Zinc-Character-Encoding-Core' . 'Hermes' };
+			group: 'AdditionalPackages'
+			with:
+				{ 'Clap-Core'. 'Clap-Commands-Pharo'. 'NumberParser'. 'ReflectionMirrors-Primitives'. 'System-Time'. 'Math-Operations-Extensions'.
+				'System-NumberPrinting'. 'Multilingual-Encodings'. 'System-Interpreter' };
+			group: 'Tests'
+			with: { 'Collections-Tests'. 'Kernel-Tests'. 'Kernel-CodeModel-Tests'. 'Announcements-Core-Tests'. 'System-Platforms-Tests'.
+				'Files-Tests'. 'SystemFinalization'. 'Zinc-Character-Encoding-Tests'. 'System-Time-Tests' } ]
+]

@@ -1,0 +1,489 @@
+"
+This implements the Collecting Parameter pattern for running a bunch of tests.  It holds tests that have run, sorted into the result categories of passed, failures and errors.
+
+TestResult is an interesting object to subclass or substitute. #runCase: is the external protocol you need to reproduce. TestResult subclasses can  handle multi-threaded tests (see SUnitXProcPatterns) and might record coverage information or send emails when the run completes.
+
+"
+Class {
+	#name : 'TestResult',
+	#superclass : 'Object',
+	#instVars : [
+		'timeStamp',
+		'failures',
+		'errors',
+		'passed',
+		'skipped'
+	],
+	#category : 'SUnit-Core-Kernel',
+	#package : 'SUnit-Core',
+	#tag : 'Kernel'
+}
+
+{ #category : 'exceptions' }
+TestResult class >> error [
+	^self exError
+]
+
+{ #category : 'exceptions' }
+TestResult class >> exError [
+	^Error
+]
+
+{ #category : 'exceptions' }
+TestResult class >> failure [
+	^TestFailure
+]
+
+{ #category : 'history' }
+TestResult class >> historyFor: aTestCaseClass [
+	"I return the last test dictionary for aTestCaseClass.
+	If none found, I return an empty dictionary but will not link it to the class in the history."
+
+	| history |
+	history := aTestCaseClass history.
+	history ifNil: [ ^ self newTestDictionary ].
+	^ history
+
+"	^ self history at: aTestCaseClass ifAbsent: [ self newTestDictionary ]"
+]
+
+{ #category : 'history' }
+TestResult class >> newTestDictionary [
+
+	^ Dictionary new at: #timeStamp put: DateAndTime now;
+		at: #passed put: Set new;
+		at: #failures put: Set new;
+		at: #errors put: Set new;
+		yourself
+]
+
+{ #category : 'exceptions' }
+TestResult class >> resumableFailure [
+	^ResumableTestFailure
+]
+
+{ #category : 'exceptions' }
+TestResult class >> signalErrorWith: aString [
+	self error signal: aString
+]
+
+{ #category : 'exceptions' }
+TestResult class >> signalFailureWith: aString [
+	self failure signal: aString
+]
+
+{ #category : 'exceptions' }
+TestResult class >> skip [
+	^ TestSkipped
+]
+
+{ #category : 'exceptions' }
+TestResult class >> warning [
+	"Warning that should be treated as test failure"
+
+	^ Deprecation 
+]
+
+{ #category : 'adding' }
+TestResult >> addError: aTestCase [
+	"We cannot use self errors as that incorporates test expectations and so does not return the stored collection."
+
+	^errors add: aTestCase
+]
+
+{ #category : 'adding' }
+TestResult >> addFailure: aTestCase [
+	"We cannot use self failures as that incorporates test expectations and so does not return the stored collection."
+
+	^failures add: aTestCase
+]
+
+{ #category : 'adding' }
+TestResult >> addPass: aTestCase [
+	"We cannot use self passed as that incorporates test expectations and so does not return the stored collection."
+
+	^passed add: aTestCase
+]
+
+{ #category : 'adding' }
+TestResult >> addSkip: aTestCase [
+
+	^skipped add: aTestCase
+]
+
+{ #category : 'accessing' }
+TestResult >> classesTested [
+	"I return the set of Classes under test"
+
+	^ (self tests collect: [ :testCase | testCase class ]) asSet
+]
+
+{ #category : 'accessing' }
+TestResult >> defects [
+	"I return the collection of tests which failed due to an assertion failure or an error"
+
+	^OrderedCollection new
+		addAll: self errors;
+		addAll: self failures; yourself
+]
+
+{ #category : 'diff' }
+TestResult >> diff: aTestResult [
+	"Return a collection that contains differences"
+
+	| passed1Selectors failed1Selectors errors1Selectors passed2Selectors failed2Selectors errors2Selectors |
+	passed1Selectors := self passed collect: [:testCase | testCase selector].
+	failed1Selectors := self failures collect: [:testCase | testCase selector].
+	errors1Selectors := self errors collect: [:testCase | testCase selector].
+
+	passed2Selectors := aTestResult passed collect: [:testCase | testCase selector].
+	failed2Selectors := aTestResult failures collect: [:testCase | testCase selector].
+	errors2Selectors := aTestResult errors collect: [:testCase | testCase selector].
+
+	^ {passed1Selectors copyWithoutAll: passed2Selectors .
+		failed1Selectors copyWithoutAll: failed2Selectors .
+		errors1Selectors copyWithoutAll: errors2Selectors}
+]
+
+{ #category : 'history' }
+TestResult >> dispatchResultsIntoHistory [
+	"Replace the history of the classes I tested with my results"
+
+	self classesTested do: [ :each | each resetHistory ].
+	self updateResultsInHistory
+]
+
+{ #category : 'accessing' }
+TestResult >> errorCount [
+	"I return the numbers of tests which raise error"
+
+	^self errors size
+]
+
+{ #category : 'compatibility' }
+TestResult >> errors [
+	^ self unexpectedErrors
+]
+
+{ #category : 'accessing' }
+TestResult >> errors: anOrderedCollection [
+	errors := anOrderedCollection
+]
+
+{ #category : 'accessing' }
+TestResult >> expectedDefectCount [
+	^ self expectedDefects size
+]
+
+{ #category : 'accessing' }
+TestResult >> expectedDefects [
+	"I return the collection of tests which was expected to not pass. See (<expectedFailure> pragma)"
+
+	^ errors , failures asOrderedCollection reject: [ :each | each shouldPass ]
+]
+
+{ #category : 'accessing' }
+TestResult >> expectedPassCount [
+	^ self expectedPasses size
+]
+
+{ #category : 'accessing' }
+TestResult >> expectedPasses [
+	"I return the collection of tests which are expected to pass.
+	A test which does not include the pragma (<expectedFailure>) is expected to pass"
+
+	^ passed select: [ :each | each shouldPass ]
+]
+
+{ #category : 'accessing' }
+TestResult >> failureCount [
+
+	^self failures size
+]
+
+{ #category : 'compatibility' }
+TestResult >> failures [
+	"I return failures tests.
+	I don't considere the following cases as failure:
+	1) A failure test which was supposed to fail
+	2) A passed test which was supposed to pass"
+
+
+	^ self unexpectedFailures, self unexpectedPasses
+]
+
+{ #category : 'accessing' }
+TestResult >> failures: aSet [
+	failures := aSet
+]
+
+{ #category : 'file in/out' }
+TestResult >> fileOutOn: aFileStream [
+	"Write in aFileStream like:
+	3 run, 2 passes, 0 expected failures, 1 failures, 0 errors, 0 unexpected passes
+	Failures:
+	SHParserST80Test>>#testNumbers
+
+	Errors:"
+	| printer |
+	printer := [:title :testCases |
+				aFileStream cr; nextPutAll: title; cr.
+				testCases do: [:aTestCase|
+								aTestCase printOn: aFileStream.
+								aFileStream cr]].
+
+	self printOn: aFileStream.
+	printer value: 'Failures:' value: self failures.
+	printer value: 'Errors:' value: self errors
+]
+
+{ #category : 'testing' }
+TestResult >> hasErrors [
+
+	^self errors isNotEmpty
+]
+
+{ #category : 'testing' }
+TestResult >> hasFailures [
+
+	^self failures isNotEmpty
+]
+
+{ #category : 'testing' }
+TestResult >> hasPassed [
+
+	^self hasErrors not and: [self hasFailures not]
+]
+
+{ #category : 'initialization' }
+TestResult >> initialize [
+	super initialize.
+	passed := OrderedCollection new.
+	failures := Set new.
+	errors := OrderedCollection new.
+	skipped := OrderedCollection new.
+	timeStamp := DateAndTime now
+]
+
+{ #category : 'testing' }
+TestResult >> isError: aTestCase [
+
+	^self errors includes: aTestCase
+]
+
+{ #category : 'querying' }
+TestResult >> isErrorFor: class selector: selector [
+	^ self errors anySatisfy: [:testCase | testCase class == class and: [testCase selector == selector]]
+]
+
+{ #category : 'testing' }
+TestResult >> isFailure: aTestCase [
+	^self failures includes: aTestCase
+]
+
+{ #category : 'querying' }
+TestResult >> isFailureFor: class selector: selector [
+	^ self failures anySatisfy: [:testCase | testCase class == class and: [testCase selector == selector]]
+]
+
+{ #category : 'testing' }
+TestResult >> isPassed: aTestCase [
+
+	^self passed includes: aTestCase
+]
+
+{ #category : 'querying' }
+TestResult >> isPassedFor: class selector: selector [
+	^ self passed anySatisfy: [:testCase | testCase class == class and: [testCase selector == selector]]
+]
+
+{ #category : 'combining' }
+TestResult >> mergeWith: aTestResult [
+	"Merge the given test result with the receiver.
+	My variables keep what happened when the test ran, and not if it was expected: a test with <expectedFailure> that passes is kept in passed. The methods failures and passed then look at what was expected, so failures answers it."
+
+	timeStamp := DateAndTime now.
+	failures
+		addAll: aTestResult unexpectedFailures;
+		addAll: aTestResult expectedDefects.
+	errors addAll: (aTestResult unexpectedErrors difference: errors).
+	passed addAll: (aTestResult expectedPasses , aTestResult unexpectedPasses difference: passed).
+	skipped addAll: (aTestResult skipped difference: skipped)
+]
+
+{ #category : 'compatibility' }
+TestResult >> passed [
+	^ self expectedPasses, self expectedDefects
+]
+
+{ #category : 'accessing' }
+TestResult >> passed: anOrderedCollection [
+	passed := anOrderedCollection
+]
+
+{ #category : 'accessing' }
+TestResult >> passedCount [
+
+	^self passed size
+]
+
+{ #category : 'printing' }
+TestResult >> printOn: aStream [
+
+	self runCount isZero ifTrue: [ ^ aStream nextPutAll: 'No tests ran' ].
+	aStream
+		print: self runCount;
+		nextPutAll: ' ran, ';
+		print: self expectedPassCount;
+		nextPutAll: ' passed, ';
+		print: self skippedCount;
+		nextPutAll: ' skipped, ';
+		print: self expectedDefectCount;
+		nextPutAll: (' expected failure' asPluralBasedOn: self expectedDefectCount);
+		nextPutAll: ', ';
+		print: self unexpectedFailureCount;
+		nextPutAll: (' failure' asPluralBasedOn: self unexpectedFailureCount);
+		nextPutAll: ', ';
+		print: self unexpectedErrorCount;
+		nextPutAll: (' error' asPluralBasedOn: self unexpectedErrorCount);
+		nextPutAll: ', ';
+		print: self unexpectedPassCount;
+		nextPutAll: ' passed unexpected'
+]
+
+{ #category : 'removing' }
+TestResult >> removeError: aTestCase [
+	"remove the giving error from the errors set"
+
+	^ errors remove: aTestCase
+]
+
+{ #category : 'removing' }
+TestResult >> removeFailure: aTestCase [
+	"remove the giving failure from the failures set"
+
+	^ failures remove: aTestCase
+]
+
+{ #category : 'running' }
+TestResult >> runCase: aTestCase [
+
+	[  	
+		[
+			aTestCase announce: TestCaseStarted withResult: self.
+			aTestCase runCaseManaged.
+		self addPass: aTestCase ]
+		on: self class failure , self class skip, self class warning, self class error
+		do: [:ex | 
+			ex sunitAnnounce: aTestCase toResult: self ] ]
+	ensure: [
+		aTestCase announce: TestCaseEnded withResult: self ]
+]
+
+{ #category : 'running' }
+TestResult >> runCaseForDebug: aTestCase [
+
+	[
+		aTestCase announce: TestCaseStarted withResult: self.
+		[ 
+			aTestCase runCaseManaged. 
+			"To not affect performance of big test suites following logic 
+			 is not inside addPass: method"
+			errors remove: aTestCase ifAbsent: [].
+			failures remove: aTestCase ifAbsent: [].
+			self addPass: aTestCase ]
+		on: self class failure, self class skip, self class warning, self class error
+		do: [:ex | 
+			ex sunitAnnounce: aTestCase toResult: self. 
+			ex pass ] ]
+	ensure: [ 
+		aTestCase announce: TestCaseEnded withResult: self ]
+]
+
+{ #category : 'accessing' }
+TestResult >> runCount [
+
+	^self passedCount + self failureCount + self errorCount
+]
+
+{ #category : 'accessing' }
+TestResult >> skipped [
+	^ skipped
+]
+
+{ #category : 'accessing' }
+TestResult >> skippedCount [
+
+	^ self skipped size
+]
+
+{ #category : 'accessing' }
+TestResult >> status [
+	"Answer a general status code. Util for tooling and that."
+
+	self hasErrors ifTrue: [ ^ #error ].
+	self hasFailures ifTrue: [ ^ #failure ].
+	^ #passed
+]
+
+{ #category : 'accessing' }
+TestResult >> tests [
+	^(OrderedCollection new: self runCount)
+		addAll: passed;
+		addAll: failures;
+		addAll: errors;
+		addAll: skipped;
+		yourself
+]
+
+{ #category : 'accessing' }
+TestResult >> timeStamp [
+	^ timeStamp
+]
+
+{ #category : 'accessing' }
+TestResult >> timeStamp: anObject [
+	timeStamp := anObject
+]
+
+{ #category : 'accessing' }
+TestResult >> unexpectedErrorCount [
+	^ self unexpectedErrors size
+]
+
+{ #category : 'accessing' }
+TestResult >> unexpectedErrors [
+	^ errors select: [:each | each shouldPass]
+]
+
+{ #category : 'accessing' }
+TestResult >> unexpectedFailureCount [
+	^ self unexpectedFailures size
+]
+
+{ #category : 'accessing' }
+TestResult >> unexpectedFailures [
+	^ failures select: [:each | each shouldPass]
+]
+
+{ #category : 'accessing' }
+TestResult >> unexpectedPassCount [
+	^ self unexpectedPasses size
+]
+
+{ #category : 'accessing' }
+TestResult >> unexpectedPasses [
+	"I return passed tests which were supposed to fail"
+
+	^ passed reject: [ :each | each shouldPass ]
+]
+
+{ #category : 'history' }
+TestResult >> updateResultsInHistory [
+	"Write the status of my tests in the history of their classes. The announcement updates the test icons."
+
+	self passed do: [ :each | each class recordStatus: #passed of: each ].
+	self failures do: [ :each | each class recordStatus: #failures of: each ].
+	self errors do: [ :each | each class recordStatus: #errors of: each ].
+	self classesTested do: [ :each | each historyAnnouncer announce: (TestSuiteEnded result: each) ]
+]

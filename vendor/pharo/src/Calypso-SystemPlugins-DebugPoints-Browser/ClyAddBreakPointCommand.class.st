@@ -1,0 +1,29 @@
+"
+I define a command to add a breakpoint on the AST node corresponding to the selected code
+"
+Class {
+	#name : 'ClyAddBreakPointCommand',
+	#superclass : 'ClyDebuggingPointsCommand',
+	#category : 'Calypso-SystemPlugins-DebugPoints-Browser',
+	#package : 'Calypso-SystemPlugins-DebugPoints-Browser'
+}
+
+{ #category : 'execution' }
+ClyAddBreakPointCommand >> executeRefactoring [
+
+	| dp |
+	dp := DebugPointManager installNew: BreakDebugPoint on: self sourceNode.
+
+	self putIconInProperties: dp 
+]
+
+{ #category : 'accessing' }
+ClyAddBreakPointCommand >> iconName [
+	^#smallDebug 
+]
+
+{ #category : 'accessing' }
+ClyAddBreakPointCommand >> name [
+
+	^ String streamContents: [ :stream | stream << 'Break on "' << self sourceNode displaySourceCode << '"' ]
+]

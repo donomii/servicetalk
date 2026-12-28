@@ -1,0 +1,457 @@
+"
+I am the object responsible of managing how sessions work in Pharo.
+A session defines the boundaries of work in the image.
+
+A new session starts when the image starts.
+A session stops when the image quits.
+There is only one active session at a single point of time.
+
+The current active session is held by myself, the singleton session manager. It can be accessed by doing:
+
+  SessionManager default currentSession.
+
+The most important responsibility of the session manager is to manage how resources and services in the image are started up and shut down at the beginning and end of a session respectively. For example, when the image starts, several initialization routines should be executed to make sure that the image has access to the graphic drivers, the standard input/output file descriptors and so on.
+
+Such initialization happens in the #snapshot:andQuit: method. #snapshot:andQuit: will:
+ - stop current session
+ - save current image if requested
+ - quit if requested
+ - start a new session
+ 
+When a session is started, all elements registered in the startup list are started up.
+When a session is stopped, all elements registered in the shutdown list are shut down.
+
+# Managing Startup and Shutdown lists
+
+The startup and shutdown lists can be accessed through the messages:
+
+    SessionManager default startupList.
+    SessionManager default shutdownList.
+
+In general terms, the shutdown list is the startup list reversed.
+
+Upon a startup [shutdown], all elements in the startup list are sent the message #startup: [#shutdown:] with a boolean as argument that indicates whether the image is being saved [closed].
+
+Internally, startup and shutdown lists are prioritised. Priorities are managed by startup categories. By default the session manager includes the following categories in decreasing priority order:
+
+- System
+- Network
+- Graphical User Interface
+- Tools
+- User
+
+Categories can be accessed as follows:
+
+    SessionManager default categoryNamed: aName.
+
+New categories can be registered in the system using the messages:
+
+    SessionManager default createCategory: aCategoryName.
+    SessionManager default createCategory: aCategoryName after: anotherCategoryName.
+
+Finally, to subscribe some resource handler to the startup shutdown lists, we need to subscribe a handler, subclass of AbstractSessionHandler.
+The most common handler implementation so far is the ClassSessionHandler, that allows to subscribe a class for startup and shutdown, keeping backwards compatibility to the old startup mechanism.
+
+    ClassSessionHandler forClassNamed: aClassName
+
+We can register a session handler as follows
+
+    SessionManager default
+        register: (ClassSessionHandler forClassNamed: self name)
+        inCategory: SessionManager default systemCategory.
+        
+Or alternatively, by talking to the corresponding category:
+
+    SessionManager default systemCategory register: (ClassSessionHandler forClassNamed: self name)
+
+# System Category Priorities
+
+A system category internally prioritizes its elements to provide a fine grained control on the startup and shutdown order.
+All methods above have variants that allow developers to specify the priority inside the category:  
+
+    SessionManager default
+        register: (ClassSessionHandler forClassNamed: self name)
+        inCategory: SessionManager default systemCategory
+        atPriority: 100.
+
+    SessionManager default systemCategory
+        register: (ClassSessionHandler forClassNamed: self name)
+        atPriority: 100
+        
+By default, if no priority is specified, a default priority is used. Every category answers to the message #defaultPriority.
+
+# How does an image restart from the point it was before
+
+An important point in the image startup is how does it manage to restart from the point where it was executing when it was saved.
+
+When the image is saved, using the snapshot primitive, the entire image is freezed at the point of the snapshot.
+More particularly, the process that invoked the snapshot primitive is freezed at the point of the primitive call.
+This works as a process fork: the running image will return from the snapshot primitive and the saved file will also start from the freezed point.
+To differentiate whether we are executing in the running image or in the freshly-saved image, the snapshot primitive returns a boolean indicating it.
+
+Read the comment of #snapshotPrimitive for more details.
+"
+Class {
+	#name : 'SessionManager',
+	#superclass : 'Object',
+	#instVars : [
+		'currentSession',
+		'categories',
+		'guiCategory',
+		'toolsCategory',
+		'networkCategory',
+		'systemCategory',
+		'userCategory'
+	],
+	#classVars : [
+		'Default'
+	],
+	#category : 'System-SessionManager-Base',
+	#package : 'System-SessionManager',
+	#tag : 'Base'
+}
+
+{ #category : 'class initialization' }
+SessionManager class >> classRemoved: classRemoved [
+
+	self default unregisterHandler: classRemoved classRemoved name ifAbsent: [ "Ignore" ]
+]
+
+{ #category : 'class initialization' }
+SessionManager class >> classRenamed: classRenamed [
+
+	self default renamedClass: classRenamed classRenamed from: classRenamed oldName to: classRenamed newName
+]
+
+{ #category : 'accessing' }
+SessionManager class >> default [
+	^ Default ifNil: [ Default := self new ]
+]
+
+{ #category : 'accessing' }
+SessionManager class >> default: aSessionManager [
+	Default := aSessionManager
+]
+
+{ #category : 'class initialization' }
+SessionManager class >> initialize [
+
+	self codeChangeAnnouncer unsubscribe: self.
+
+	self codeChangeAnnouncer weak
+		when: ClassRemoved send: #classRemoved: to: self;
+		when: ClassRenamed send: #classRenamed: to: self
+]
+
+{ #category : 'initialization' }
+SessionManager class >> initializeKernelRegistrations [
+	"The session manager will be extracted from the KernelGroup of the bootstrap that is build by Espell. Because of that, the sessions needed by the KernelGroup needs to be initialized later in the bootstrap.
+	I am here to manage those regristrations of the classes that were loaded before I am suppose to be in the image."
+
+	self default
+		registerSystemClassNamed: #SmallInteger atPriority: 10;
+		registerSystemClassNamed: #Delay atPriority: 20;
+		registerSystemClassNamed: #ProcessorScheduler atPriority: 30;
+		registerSystemClassNamed: #OSPlatform atPriority: 50;
+		registerSystemClassNamed: #File atPriority: 90;
+		registerSystemClassNamed: #SmalltalkImage atPriority: 90;
+		registerSystemClassNamed: #SourcesManager; 
+		registerSystemClassNamed: #FinalizationProcess;
+		registerSystemClassNamed: #Stdio;
+		registerSystemClassNamed: #Symbol
+]
+
+{ #category : 'deferred startup actions' }
+SessionManager >> addDeferredStartupAction: aBlock [
+	"Add the block to the list of actions that we will be performed immediately after the startup list is executed."
+	self currentSession
+		addDeferredStartupAction: aBlock
+]
+
+{ #category : 'category management' }
+SessionManager >> basicCreateCategory: aString [
+	^ SessionCategory new
+		name: aString;
+		yourself
+]
+
+{ #category : 'accessing' }
+SessionManager >> categoryNamed: aString [
+	^ categories
+		detect: [ :each | each name = aString ]
+		ifNone: [ NotFound signalFor: aString ]
+]
+
+{ #category : 'category management' }
+SessionManager >> createCategory: aCategoryName [
+	| category |
+	category := self basicCreateCategory: aCategoryName.
+	categories add: category.
+	^ category
+]
+
+{ #category : 'category management' }
+SessionManager >> createCategory: aCategoryName after: anotherCategoryName [
+	| category |
+	category := self basicCreateCategory: aCategoryName.
+	categories
+		add: category
+		after: (self categoryNamed: anotherCategoryName).
+	^ category
+]
+
+{ #category : 'accessing' }
+SessionManager >> currentSession [
+	^ currentSession
+]
+
+{ #category : 'accessing' }
+SessionManager >> defaultPriority [
+	"Completely arbitrary by now"
+	^ 100
+]
+
+{ #category : 'well-known categories' }
+SessionManager >> guiCategory [
+	^ guiCategory
+]
+
+{ #category : 'registration' }
+SessionManager >> hasRegistered: handledId [
+	"handledId, in most cases, will be a class name"
+
+	^ self startupList
+			anySatisfy: [ :handler | handler handlerId = handledId ]
+]
+
+{ #category : 'initialization' }
+SessionManager >> initialize [
+	super initialize.
+	categories := OrderedCollection new.
+
+	systemCategory := self createCategory: 'System'.
+	networkCategory := self createCategory: 'Network'.
+	guiCategory := self createCategory: 'Graphical User Interface'.
+	toolsCategory := self createCategory: 'Tools'.
+	userCategory := self createCategory: 'User'.
+	self installNewSession
+]
+
+{ #category : 'session management' }
+SessionManager >> installNewSession [
+	self installSession: self newSession
+]
+
+{ #category : 'session management' }
+SessionManager >> installSession: aWorkingSession [
+	currentSession := aWorkingSession
+]
+
+{ #category : 'snapshot and quit' }
+SessionManager >> launchSnapshot: save andQuit: quit [
+	| snapshotOperation |
+	snapshotOperation := SnapshotOperation save: save andQuit: quit withSessionManager: self.
+
+	snapshotOperation performSnapshot.
+
+	^ snapshotOperation
+]
+
+{ #category : 'accessing' }
+SessionManager >> maxPriority [
+	"Completely arbitrary by now"
+	^ 10000
+]
+
+{ #category : 'well-known categories' }
+SessionManager >> networkCategory [
+	^ networkCategory
+]
+
+{ #category : 'session management' }
+SessionManager >> newSession [
+	| aWorkingSession |
+	aWorkingSession := WorkingSession new.
+	aWorkingSession manager: self.
+	^ aWorkingSession
+]
+
+{ #category : 'registration' }
+SessionManager >> register: aSessionHandler [
+	self
+		register: aSessionHandler
+		inCategory: self userCategory
+		atPriority: self defaultPriority
+]
+
+{ #category : 'registration' }
+SessionManager >> register: aSessionHandler inCategory: aCategory [
+
+	^ self register: aSessionHandler inCategory: aCategory atPriority: aCategory defaultPriority
+]
+
+{ #category : 'registration' }
+SessionManager >> register: aSessionHandler inCategory: aCategory atPriority: anInteger [
+
+	self
+		unregisterHandler: aSessionHandler handlerId
+		ifAbsent: [ "To have a clean registration" ].
+	aCategory register: aSessionHandler atPriority: anInteger
+]
+
+{ #category : 'registration' }
+SessionManager >> registerGuiClassNamed: aClassName [
+	self
+		register: (ClassSessionHandler forClassNamed: aClassName)
+		inCategory: self guiCategory
+		atPriority: self defaultPriority
+]
+
+{ #category : 'registration' }
+SessionManager >> registerGuiClassNamed: aClassName atPriority: anInteger [
+	self
+		register: (ClassSessionHandler forClassNamed: aClassName)
+		inCategory: self guiCategory
+		atPriority: anInteger
+]
+
+{ #category : 'registration' }
+SessionManager >> registerLast: aSessionHandler inCategory: aCategory [
+	self
+		register: aSessionHandler
+		inCategory: aCategory
+		atPriority: self maxPriority
+]
+
+{ #category : 'registration' }
+SessionManager >> registerNetworkClassNamed: aClassName [
+	self
+		register: (ClassSessionHandler forClassNamed: aClassName)
+		inCategory: self networkCategory
+		atPriority: self defaultPriority
+]
+
+{ #category : 'registration' }
+SessionManager >> registerSystemClassNamed: aClassName [
+	self
+		register: (ClassSessionHandler forClassNamed: aClassName)
+		inCategory: self systemCategory
+		atPriority: self defaultPriority
+]
+
+{ #category : 'registration' }
+SessionManager >> registerSystemClassNamed: aClassName atPriority: anInteger [
+	self
+		register: (ClassSessionHandler forClassNamed: aClassName)
+		inCategory: self systemCategory
+		atPriority: anInteger
+]
+
+{ #category : 'registration' }
+SessionManager >> registerToolClassNamed: aClassName [
+	self
+		register: (ClassSessionHandler forClassNamed: aClassName)
+		inCategory: self toolsCategory
+		atPriority: self defaultPriority
+]
+
+{ #category : 'registration' }
+SessionManager >> registerUserClassNamed: aClassName [
+	self
+		register: (ClassSessionHandler forClassNamed: aClassName)
+		inCategory: self userCategory
+		atPriority: self defaultPriority
+]
+
+{ #category : 'registration' }
+SessionManager >> registerUserClassNamed: aClassName atPriority: anInteger [
+	self
+		register: (ClassSessionHandler forClassNamed: aClassName)
+		inCategory: self userCategory
+		atPriority: anInteger
+]
+
+{ #category : 'registration' }
+SessionManager >> renamedClass: aClass from: oldName to: newName [
+	"Inform SessionManager that aClass has been renamed"
+
+	categories do: [ :category |
+		category renamedClass: aClass from: oldName to: newName ]
+]
+
+{ #category : 'accessing' }
+SessionManager >> shutdownList [
+	^ self startupList reversed
+]
+
+{ #category : 'snapshot and quit' }
+SessionManager >> snapshot: save andQuit: quit [
+	| snapshotOperation wait |
+	"We do the snapshot in a separate process in maximum priority to have always a clean startup.
+	This process will be interrupted by the fork, and will be resumed as soon as the snapshot finishes.
+	We synchronize these processes in case both are in the same priority.
+	When both arguments are false, do nothing and return false."
+
+	(save or: [ quit ]) ifFalse: [ ^ false ].
+
+	wait := Semaphore new.
+	[  snapshotOperation := self launchSnapshot: save andQuit: quit.
+	   wait signal ] forkAt: Processor timingPriority - 1.
+	wait wait.
+
+	"The execution of the deferred startup actions are executed in the caller thread.
+	They run before an error is resignaled, so that what the snapshot stopped restarts even if the caller unwinds."
+	self currentSession executeDeferredStartupActions: snapshotOperation isImageStarting.
+
+	snapshotOperation hasError ifTrue: [ 
+		"Resignal the exception from its original context (or a copy of it) to have the original stack trace"
+		snapshotOperation error raiseUnhandledError  ].
+
+	^ snapshotOperation
+]
+
+{ #category : 'accessing' }
+SessionManager >> startupList [
+	^ (categories flatCollect: #prioritizedList)
+		asArray
+]
+
+{ #category : 'well-known categories' }
+SessionManager >> systemCategory [
+	^ systemCategory
+]
+
+{ #category : 'well-known categories' }
+SessionManager >> toolsCategory [
+	^ toolsCategory
+]
+
+{ #category : 'session management' }
+SessionManager >> uninstallSession: aWorkingSession [
+	currentSession := nil
+]
+
+{ #category : 'registration' }
+SessionManager >> unregisterClassNamed: aClassName [
+	self unregisterHandler: aClassName
+]
+
+{ #category : 'registration' }
+SessionManager >> unregisterHandler: aHandlerId [
+
+	^ self unregisterHandler: aHandlerId ifAbsent: [ self error: 'Handler not found: ' , aHandlerId ]
+]
+
+{ #category : 'registration' }
+SessionManager >> unregisterHandler: aHandlerId ifAbsent: aBlock [
+
+	| found |
+	found := false.
+	categories do: [ :each | found := found or: [ each unregisterHandler: aHandlerId ] ].
+	found ifFalse: aBlock
+]
+
+{ #category : 'well-known categories' }
+SessionManager >> userCategory [
+	^ userCategory
+]

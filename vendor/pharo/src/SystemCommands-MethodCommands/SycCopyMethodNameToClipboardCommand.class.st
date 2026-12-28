@@ -1,0 +1,30 @@
+"
+Copy selected methods into Clipboard as class>>selector
+"
+Class {
+	#name : 'SycCopyMethodNameToClipboardCommand',
+	#superclass : 'SycMethodCommand',
+	#category : 'SystemCommands-MethodCommands',
+	#package : 'SystemCommands-MethodCommands'
+}
+
+{ #category : 'executing' }
+SycCopyMethodNameToClipboardCommand >> execute [
+
+	| text |
+	text := (self methods collect: [ :method | method displayString ]) joinUsing: String newLine.
+	Clipboard clipboardText: text.
+	self inform: 'Copied methods:' , String newLine , text
+]
+
+{ #category : 'accessing' }
+SycCopyMethodNameToClipboardCommand >> iconName [
+
+	^ #smallCopy
+]
+
+{ #category : 'accessing' }
+SycCopyMethodNameToClipboardCommand >> name [
+
+	^ 'Copy method name(s) to Clipboard'
+]

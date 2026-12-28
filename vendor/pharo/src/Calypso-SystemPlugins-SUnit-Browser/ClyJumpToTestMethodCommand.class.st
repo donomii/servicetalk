@@ -1,0 +1,102 @@
+"
+Jump on the test method corresponding to the method. If the method does not exists I will create it in the corresponding class.
+
+I am a command available in the method context menu of Calypso. When activated I'll jump on the test method corresponding to the method. 
+
+If the method does not exists I will create it in the corresponding class.
+
+Internal Representation and Key Implementation Points.
+--------------------
+
+    Instance Variables
+	selectedMethods:			<aCollection>	Methods selected by the user that should have their tests generated.
+	testMethodToBrowse:		<aMethod>			The method to browse at the end of the execution of the command.
+"
+Class {
+	#name : 'ClyJumpToTestMethodCommand',
+	#superclass : 'SycMethodCommand',
+	#traits : 'TClyGenerateTestClass',
+	#classTraits : 'TClyGenerateTestClass classTrait',
+	#instVars : [
+		'testMethodToBrowse',
+		'browser',
+		'systemEnvironment'
+	],
+	#category : 'Calypso-SystemPlugins-SUnit-Browser-Commands',
+	#package : 'Calypso-SystemPlugins-SUnit-Browser',
+	#tag : 'Commands'
+}
+
+{ #category : 'testing' }
+ClyJumpToTestMethodCommand class >> hasInstanceSelectedItemsIn: aBrowserContext [
+
+	^ aBrowserContext isInstanceSideMethodSelected and: [ aBrowserContext selectedItems anySatisfy: [ :each | (each hasProperty: ClyTestResultProperty) not ] ]
+]
+
+{ #category : 'testing' }
+ClyJumpToTestMethodCommand >> canBeExecuted [
+
+	self context isQueryBrowserContext ifTrue: [ ^ false ].
+	^ self class hasInstanceSelectedItemsIn: self context
+]
+
+{ #category : 'execution' }
+ClyJumpToTestMethodCommand >> executeRefactoring [
+
+	methods do: [ :method | self generateTestMethodFor: method ].
+
+	testMethodToBrowse ifNotNil: [ :testMethod | browser selectMethod: testMethod ]
+]
+
+{ #category : 'execution' }
+ClyJumpToTestMethodCommand >> generateTestMethodFor: aMethod [
+	[
+	| testClass selector |
+	testClass := self testClassFor: aMethod methodClass.
+
+	selector := self testMethodNameFor: aMethod.
+	(testClass includesSelector: selector) ifFalse: [ self generateTestMethodNamed: selector in: testClass ].
+
+	testMethodToBrowse := testClass >> selector ]
+		on: ClyInvalidClassForTestClassGeneration
+		do: [ :ex | self inform: 'Impossible to create test class for ' , ex baseClass printString , '.' ]
+]
+
+{ #category : 'actions' }
+ClyJumpToTestMethodCommand >> generateTestMethodNamed: aSymbol in: aClass [
+	| body |
+	body := '{1}
+
+	self flag: #toImplement.
+	self assert: false' format: {aSymbol}.
+	aClass compile: body classified: 'tests'
+]
+
+{ #category : 'accessing' }
+ClyJumpToTestMethodCommand >> name [
+	^ 'Jump to test method'
+]
+
+{ #category : 'accessing' }
+ClyJumpToTestMethodCommand >> order [
+
+	^ 10
+]
+
+{ #category : 'execution' }
+ClyJumpToTestMethodCommand >> prepareFullExecution [
+
+	super prepareFullExecution.
+	browser := self context browser.
+	systemEnvironment := self context systemEnvironment
+]
+
+{ #category : 'accessing' }
+ClyJumpToTestMethodCommand >> systemEnvironment [
+	^ systemEnvironment
+]
+
+{ #category : 'accessing' }
+ClyJumpToTestMethodCommand >> testMethodNameFor: aMethod [
+	^ aMethod selector asTestSelector
+]

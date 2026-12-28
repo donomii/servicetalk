@@ -1,0 +1,27 @@
+"
+Requests a protocol to reclassify a method.
+
+I am a command to request a protocol from the user which should be used to reclassify a method
+"
+Class {
+	#name : 'ClyRequestProtocolForEditorCommand',
+	#superclass : 'ClyMethodEditorCommand',
+	#category : 'Calypso-SystemTools-Core-Editors-Methods',
+	#package : 'Calypso-SystemTools-Core',
+	#tag : 'Editors-Methods'
+}
+
+{ #category : 'execution' }
+ClyRequestProtocolForEditorCommand >> executeRefactoring [
+	| protocolEditor |
+	protocolEditor := methodEditor protocolAndPackageEditor.
+	protocolEditor requestChangeBy: [ protocolEditor requestProtocol]
+]
+
+{ #category : 'accessing' }
+ClyRequestProtocolForEditorCommand >> name [
+
+	^ self context tool hasUnacceptedEdits
+		ifTrue: [ 'Classify currently editing method' ]
+		ifFalse: [ 'Classify method' ]
+]

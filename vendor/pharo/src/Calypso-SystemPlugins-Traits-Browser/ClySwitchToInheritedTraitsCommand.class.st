@@ -1,0 +1,32 @@
+"
+I a command to show in browser a hierarchy of traits which are inherited by selected classes
+"
+Class {
+	#name : 'ClySwitchToInheritedTraitsCommand',
+	#superclass : 'ClySwitchTraitHierarchyModeCommand',
+	#category : 'Calypso-SystemPlugins-Traits-Browser',
+	#package : 'Calypso-SystemPlugins-Traits-Browser'
+}
+
+{ #category : 'testing' }
+ClySwitchToInheritedTraitsCommand >> canBeExecuted [
+
+	super canBeExecuted ifFalse: [ ^ false ].
+
+	^ self context isSelectedClassUsesTraits
+]
+
+{ #category : 'accessing' }
+ClySwitchToInheritedTraitsCommand >> name [
+	^'Traits'
+]
+
+{ #category : 'execution' }
+ClySwitchToInheritedTraitsCommand >> requiredQueryResult [
+	^ClyTraitUserHierarchy inverse asQueryResult
+]
+
+{ #category : 'execution' }
+ClySwitchToInheritedTraitsCommand >> traitScopeClass [
+	^ClyInheritedTraitScope
+]

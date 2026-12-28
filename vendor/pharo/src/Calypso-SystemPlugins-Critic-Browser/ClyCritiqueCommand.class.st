@@ -1,0 +1,59 @@
+"
+I am a root of commands hierarhcy which perform various set of operations with critiques.
+
+My subclasses are shown as icons in critiques tables.
+
+Internal Representation and Key Implementation Points.
+
+    Instance Variables
+	analyzedObject:		<Object>
+	critique:		<Object>
+"
+Class {
+	#name : 'ClyCritiqueCommand',
+	#superclass : 'ClyCommand',
+	#instVars : [
+		'critique',
+		'analyzedObject'
+	],
+	#category : 'Calypso-SystemPlugins-Critic-Browser',
+	#package : 'Calypso-SystemPlugins-Critic-Browser'
+}
+
+{ #category : 'testing' }
+ClyCritiqueCommand class >> isAbstract [
+	^self = ClyCritiqueCommand
+]
+
+{ #category : 'accessing' }
+ClyCritiqueCommand >> analyzedObject [
+	^ analyzedObject ifNil: [ self context ifNotNil: [ :ctx | ctx analyzedObject ] ]
+]
+
+{ #category : 'accessing' }
+ClyCritiqueCommand >> analyzedObject: anObject [
+	analyzedObject := anObject
+]
+
+{ #category : 'testing' }
+ClyCritiqueCommand >> canBeExecuted [
+
+	^ self context hasSelectedItems and: [ (self context lastSelectedItem isMarkedWith: ClyBackgroundProcessingTag) not ]
+]
+
+{ #category : 'accessing' }
+ClyCritiqueCommand >> critique [
+	^ critique ifNil: [ self context ifNotNil: [ :ctx | ctx selectedCritique ] ]
+]
+
+{ #category : 'accessing' }
+ClyCritiqueCommand >> critique: anObject [
+	critique := anObject
+]
+
+{ #category : 'table decoration' }
+ClyCritiqueCommand >> decorateTableCell: anItemCellMorph with: aMorph [
+
+	aMorph setBalloonText: self description.
+	anItemCellMorph addExtraTool: aMorph
+]

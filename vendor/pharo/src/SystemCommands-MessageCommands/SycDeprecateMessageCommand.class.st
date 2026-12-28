@@ -1,0 +1,47 @@
+"
+I am a command to depracate a message selector.
+ 
+Internal Representation and Key Implementation Points.
+
+    Instance Variables
+	newSelector:		<ByteSymbol>
+"
+Class {
+	#name : 'SycDeprecateMessageCommand',
+	#superclass : 'SycChangeMessageSignatureCommand',
+	#category : 'SystemCommands-MessageCommands',
+	#package : 'SystemCommands-MessageCommands'
+}
+
+{ #category : 'execution' }
+SycDeprecateMessageCommand >> applyCommandResult [
+]
+
+{ #category : 'testing' }
+SycDeprecateMessageCommand >> canBeExecuted [
+
+	^ self context isMethodSelected
+]
+
+{ #category : 'execution' }
+SycDeprecateMessageCommand >> executeRefactoring [
+
+	(RBDeprecateMethodDriver
+		 deprecateMethod: originalMessage selector
+		 in: originalMessage methodClass
+		 scopes: refactoringScopes) runRefactoring
+]
+
+{ #category : 'accessing' }
+SycDeprecateMessageCommand >> name [
+	"This is not really good since this is the job of the driver to invoke the refactoring 
+	but we are transitionning"
+	
+	^ RBDeprecateMethodTransformation menuItemString
+]
+
+{ #category : 'accessing' }
+SycDeprecateMessageCommand >> order [
+
+	^ 2.5
+]

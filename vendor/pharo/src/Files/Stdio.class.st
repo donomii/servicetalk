@@ -1,0 +1,110 @@
+"
+I am a facade class to access standard output streams:
+
+- standard input
+- standard output
+- standard error
+
+I initialize standard streams in a lazy fashion, asking to the VM for the #stdioHandles. I cache those standard streams and release them on shutdown.
+
+The possible scenarios, i.e. for each of stdin, stderr and stdout:
+
+    the stream is attached to a terminal (default on posix platforms, PharoConsole.exe on Windows (see below for Pharo.exe))
+    the stream is redirected to a normal file, e.g. pharo pharo.image > output.txt
+    the stream is redirected to a pipe, e.g. pharo pharo.image | tee output.txt
+
+To know exactly which kind of stream you are using, you can use File >> #fileDescriptorType: (args are 0 1 2 for the stdios).
+
+
+Windows Subtleties
+=====================
+
+If launched as a desktop app (not from the console), Pharo.exe will not be linked to external streams because none is created. To overcome that, the default behavior of this class is to create a normal file for the three stdio. This can be modified to:
+	not create a file (execute #useNullStreams)
+	use a memory stream (execute #useMemoryStreams).
+"
+Class {
+	#name : 'Stdio',
+	#superclass : 'Object',
+	#classVars : [
+		'CreateWriteStreamBlock',
+		'Stderr',
+		'Stdin',
+		'Stdout'
+	],
+	#category : 'Files-Core',
+	#package : 'Files',
+	#tag : 'Core'
+}
+
+{ #category : 'private' }
+Stdio class >> cleanStdioHandles [
+
+	Stderr := Stdin := Stdout := nil
+]
+
+{ #category : 'accessing' }
+Stdio class >> createWriteStreamBlock [
+
+	^ CreateWriteStreamBlock
+		ifNil: [ self useDefaultStreams.
+			CreateWriteStreamBlock ]
+]
+
+{ #category : 'accessing' }
+Stdio class >> createWriteStreamBlock: aBlock [
+	"Can be changed to any block that returns a writeStream"
+
+	CreateWriteStreamBlock := aBlock.
+	self cleanStdioHandles
+]
+
+{ #category : 'stdio' }
+Stdio class >> standardIOStreamNamed: moniker forWrite: forWrite [
+	"Create the requested stdio (#stdin, #stdout, #stderr) if possible.
+	On Windows, if stdio is not available, create a regular file instead."
+
+	| handle streamIndex |
+
+	streamIndex := #(stdin stdout stderr) identityIndexOf: moniker.
+	handle := File stdioHandles at: streamIndex.
+	(handle isNil or: [ (File fileDescriptorIsAvailable: streamIndex-1) not ]) ifTrue: [
+		"On windows, create a file for stdio, error on other platforms"
+		^ OSPlatform current createStdioFileFor: moniker ].
+	^ StdioStream handle: handle file: (File named: moniker) forWrite: forWrite
+]
+
+{ #category : 'system startup' }
+Stdio class >> startUp: resuming [
+
+	resuming ifTrue: [ self cleanStdioHandles ]
+]
+
+{ #category : 'accessing' }
+Stdio class >> stderr [
+	^ Stderr ifNil: [ Stderr := self standardIOStreamNamed: #stderr forWrite: true ]
+]
+
+{ #category : 'accessing' }
+Stdio class >> stdin [
+
+	^ Stdin ifNil: [ Stdin := self standardIOStreamNamed: #stdin forWrite: false ]
+]
+
+{ #category : 'accessing' }
+Stdio class >> stdout [
+
+	^ Stdout ifNil: [ Stdout := self standardIOStreamNamed: #stdout forWrite: true ]
+]
+
+{ #category : 'stdio' }
+Stdio class >> useDefaultStreams [
+	<script>
+	self createWriteStreamBlock: [ :aName | (File named: aName asString) writeStream ]
+]
+
+{ #category : 'stdio' }
+Stdio class >> useNullStreams [
+	<script>
+	self createWriteStreamBlock: [ NullStream new ]
+]

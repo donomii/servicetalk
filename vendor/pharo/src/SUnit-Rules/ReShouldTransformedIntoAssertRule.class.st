@@ -1,0 +1,38 @@
+"
+should: will be deprecated sooner or leater. Use assert: instead
+"
+Class {
+	#name : 'ReShouldTransformedIntoAssertRule',
+	#superclass : 'ReNodeRewriteRule',
+	#traits : 'ReTSUnitGroupedRule',
+	#classTraits : 'ReTSUnitGroupedRule classTrait',
+	#category : 'SUnit-Rules-SUnit',
+	#package : 'SUnit-Rules',
+	#tag : 'SUnit'
+}
+
+{ #category : 'accessing' }
+ReShouldTransformedIntoAssertRule class >> groupSelector [
+
+	^ #sunitGroup
+]
+
+{ #category : 'accessing' }
+ReShouldTransformedIntoAssertRule class >> ruleName [
+	^ 'Use assert: instead of should:'
+]
+
+{ #category : 'manifest' }
+ReShouldTransformedIntoAssertRule class >> uniqueIdentifierName [
+
+	^'ShouldTransformedIntoAssert'
+]
+
+{ #category : 'initialization' }
+ReShouldTransformedIntoAssertRule >> initialize [
+	super initialize.
+
+	self
+		replace: 'self should: [ ``@object1 ]'
+		with: 'self assert: ``@object1'
+]

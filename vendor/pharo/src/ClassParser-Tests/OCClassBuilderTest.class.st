@@ -1,0 +1,284 @@
+Class {
+	#name : 'OCClassBuilderTest',
+	#superclass : 'TestCase',
+	#category : 'ClassParser-Tests',
+	#package : 'ClassParser-Tests'
+}
+
+{ #category : 'running' }
+OCClassBuilderTest >> buildClassFromDefinition: aString [
+
+	^ ShiftClassBuilder new
+		  buildEnvironment: self class environment;
+		  buildFromAST: (CDFluidClassDefinitionParser parse: aString);
+		  build
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateEphemeronClassNamed [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass layout: EphemeronLayout'.
+
+	self assert: class isEphemeronClass.
+	self assert: class name equals: #TestSubClass
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateEphemeronClassWithAll [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass
+		layout: EphemeronLayout;
+		traits: TAddForUniquenessTest + TIncludesWithIdentityCheckTest;
+		slots: { #cat. #env };
+		sharedVariables: { #var. #classVar. #pouet };
+		sharedPools: ''TestSharedPool ShTestSharedPool'';
+		package: ''Kernel-Classes'''.
+
+	self assert: class isEphemeronClass.
+	self assert: class name equals: #TestSubClass.
+	self assert: class instanceVariablesString equals: 'cat env'.
+	self assert: class classVarNames equals: #( #classVar #pouet #var )
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateImmediateClassNamed [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass layout: ImmediateLayout'.
+
+	self assert: class isImmediateClass.
+	self assert: class name equals: #TestSubClass
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateImmediateClassWithAll [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass
+		layout: ImmediateLayout;
+		traits: TAddForUniquenessTest + TIncludesWithIdentityCheckTest;
+		slots: { #cat. #env };
+		sharedVariables: { #var. #classVar. #pouet };
+		sharedPools: ''TestSharedPool ShTestSharedPool'';
+		package: ''Kernel-Classes'''.
+
+	self assert: class isImmediateClass.
+	self assert: class name equals: #TestSubClass.
+	self assert: class instanceVariablesString equals: ''.
+	self assert: class classVarNames equals: #( #classVar #pouet #var )
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateNilSubclass [
+
+	| class |
+	class := self buildClassFromDefinition: 'nil << #TestSubClass'.
+
+	self assert: class name equals: #TestSubClass.
+	self assert: class superclass isNil
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateNormalClassNamed [
+
+	| class |
+	class := self buildClassFromDefinition: 'Object << #TestClass'.
+
+	self assert: class name equals: #TestClass
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateNormalClassWithClassVariable [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass sharedVariables: { #var. #classVar. #pouet}'.
+
+	self assert: class classVarNames equals: #( #classVar #pouet #var )
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateNormalClassWithIV [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass slots: { }'.
+
+	self assert: class instanceVariablesString equals: ''
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateNormalClassWithPackage [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass package: ''Kernel-Classes'''.
+
+	self assert: class package isUndefined
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateNormalClassWithSharedPools [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass sharedPools: { ChronologyConstants . ZipConstants }'.
+
+	self assert: class sharedPoolNames asArray equals: #( #ChronologyConstants #ZipConstants )
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateNormalClassWithTrait [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass traits: TOccurrencesTest'.
+	self assert: (class isComposedBy: TOccurrencesTest)
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateNormalClassWithTraitComposition [
+
+	| class |
+	class := self buildClassFromDefinition:
+		         'Class << #TestSubClass traits: TAddForUniquenessTest + TIncludesWithIdentityCheckTest + TCloneTest + TCopyTest + TRemoveTest + TGrowableTest + TStructuralEqualityTest + TPrintTest + TConvertTest + TConvertAsSortedTest + TConcatenationEqualElementsRemovedTest + TOccurrencesTest + (TCreationWithTest - {#testOfSize. #collectionClass}) + (TSetArithmetic - {#collectionClass})'.
+
+	self assert: (class isComposedBy: TAddForUniquenessTest).
+	self assert: (class isComposedBy: TIncludesWithIdentityCheckTest)
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateTraitUsingAnotherSingleTrait [
+
+	| class |
+	class := self buildClassFromDefinition: 'Trait << #TTestTrait traits: TOccurrencesTest'.
+	self assert: (class isComposedBy: TOccurrencesTest)
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateTraitUsingAnotherTraitComposition [
+
+	| class |
+	class := self buildClassFromDefinition: 'Trait << #TTestTrait traits: TOccurrencesTest + TAddForUniquenessTest'.
+	self assert: (class isComposedBy: TOccurrencesTest).
+	self assert: (class isComposedBy: TAddForUniquenessTest)
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateTraitWithoutOtherTraits [
+
+	| class |
+	class := self buildClassFromDefinition: 'Trait << #TTestTrait traits: { }'.
+	self assertEmpty: class traits
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateVariableByteClassNamed [
+
+	| class |
+	class := self buildClassFromDefinition: 'Object << #TestSubClass layout: ByteLayout'.
+	self assert: class isBytes.
+	self assert: class name equals: #TestSubClass
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateVariableByteClassWithAll [
+
+	| class |
+	class := self buildClassFromDefinition: 'Object << #TestSubClass
+		layout: ByteLayout;
+		traits: TAddForUniquenessTest + TIncludesWithIdentityCheckTest;
+		slots: { #cat. #env };
+		sharedVariables: { #var. #classVar. #pouet };
+		sharedPools: ''TestSharedPool ShTestSharedPool'';
+		package: ''Kernel-Classes'''.
+
+	self assert: class name equals: #TestSubClass.
+	self assert: class instanceVariablesString equals: ''.
+	self assert: class classVarNames equals: #( #classVar #pouet #var )
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateVariableClassNamed [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass layout: VariableLayout'.
+	self assert: class isVariable.
+	self assert: class name equals: #TestSubClass
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateVariableClassWithAll [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass
+		layout: VariableLayout;
+		traits: TAddForUniquenessTest + TIncludesWithIdentityCheckTest;
+		slots: { #cat. #env };
+		sharedVariables: { #var. #classVar. #pouet };
+		sharedPools: ''TestSharedPool ShTestSharedPool'';
+		package: ''Kernel-Classes'''.
+
+	self assert: class isVariable.
+	self assert: class name equals: #TestSubClass.
+	self assert: class instanceVariablesString equals: 'cat env'.
+	self assert: class classVarNames equals: #( #classVar #pouet #var )
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateVariableWordClassNamed [
+
+	| class |
+	class := self buildClassFromDefinition: 'Object << #TestSubClass layout: WordLayout'.
+
+	self assert: class isWords.
+	self assert: class name equals: #TestSubClass
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateVariableWordClassWithAll [
+
+	| class |
+	class := self buildClassFromDefinition: 'Object << #TestSubClass
+		layout: WordLayout;
+		traits: TAddForUniquenessTest + TIncludesWithIdentityCheckTest;
+		slots: { #cat. #env };
+		sharedVariables: { #var. #classVar. #pouet };
+		sharedPools: ''TestSharedPool ShTestSharedPool'';
+		package: ''Kernel-Classes'''.
+
+	self assert: class name equals: #TestSubClass.
+	self assert: class instanceVariablesString equals: ''.
+	self assert: class classVarNames equals: #( #classVar #pouet #var ).
+	self assert: class classLayout class equals: WordLayout
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateWeakClassNamed [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass layout: WeakLayout'.
+
+	self assert: class isWeak.
+	self assert: class name equals: #TestSubClass
+]
+
+{ #category : 'tests' }
+OCClassBuilderTest >> testCreateWeakClassWithAll [
+
+	| class |
+	class := self buildClassFromDefinition: 'Class << #TestSubClass
+		layout: WeakLayout;
+		traits: TAddForUniquenessTest + TIncludesWithIdentityCheckTest;
+		slots: { #cat. #env };
+		sharedVariables: { #var. #classVar. #pouet };
+		sharedPools: ''TestSharedPool ShTestSharedPool'';
+		package: ''Kernel-Classes'''.
+
+	self assert: class isWeak.
+	self assert: class name equals: #TestSubClass.
+	self assert: class instanceVariablesString equals: 'cat env'
+]
+
+{ #category : 'resolveSuperclass' }
+OCClassBuilderTest >> testDefaultResolve [
+
+	self should: [ self buildClassFromDefinition: 'cdfgdf << #TestSubClass traits: TOccurrencesTest' ] raise: Error
+]

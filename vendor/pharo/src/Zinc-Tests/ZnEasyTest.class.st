@@ -1,0 +1,112 @@
+Class {
+	#name : 'ZnEasyTest',
+	#superclass : 'TestCase',
+	#category : 'Zinc-Tests',
+	#package : 'Zinc-Tests'
+}
+
+{ #category : 'tests' }
+ZnEasyTest >> testDelete [
+	self
+		withServerDo: [ :server |
+			| response |
+			response := ZnEasy
+				delete:
+					(server localUrl
+						addPathSegments: #('echo' 'foo');
+						yourself).
+			self assert: response headers contentType equals: ZnMimeType textPlain.
+			self assert: response statusLine code equals: 200.
+			self assert: (response entity string includesSubstring: 'DELETE').
+			self assert: (response entity string includesSubstring: 'foo') ]
+]
+
+{ #category : 'tests' }
+ZnEasyTest >> testGetSmallHTMLDocument [
+	self withServerDo: [ :server |
+		| response |
+		response := ZnEasy get: server localUrl / #small.
+		self assert: response headers contentType equals: ZnMimeType textHtml.
+		self assert: response statusLine code equals: 200.
+		self assert: (response entity string includesSubstring: 'small') ]
+]
+
+{ #category : 'tests' }
+ZnEasyTest >> testHeadSmallHTMLDocument [
+	self withServerDo: [ :server |
+		| response |
+		response := ZnEasy head: server localUrl / #small.
+		self assert: response headers contentType equals: ZnMimeType textHtml.
+		self assert: response statusLine code equals: 200.
+		self assert: response hasEntity not ]
+]
+
+{ #category : 'tests' }
+ZnEasyTest >> testPost [
+	self
+		withServerDo: [ :server |
+			| response data |
+			data := String streamContents: [ :stream | 1 to: 32 do: [ :each | stream nextPut: 'abc' atRandom ] ].
+			response := ZnEasy
+				post:
+					(server localUrl
+						addPathSegment: 'echo';
+						yourself)
+				data: (ZnEntity text: data).
+			self assert: response headers contentType equals: ZnMimeType textPlain.
+			self assert: response statusLine code equals: 200.
+			self assert: (response entity string includesSubstring: 'POST').
+			self assert: (response entity string includesSubstring: data) ]
+]
+
+{ #category : 'tests' }
+ZnEasyTest >> testPostUnicodeUtf8 [
+	self
+		withServerDo: [ :server |
+			| response data |
+			data := String streamContents: [ :stream | 0 to: 16r024F do: [ :each | stream nextPut: each asCharacter ] ].
+			response := ZnEasy
+				post:
+					(server localUrl
+						addPathSegment: 'echo';
+						yourself)
+				data: (ZnEntity text: data).
+			self assert: response headers contentType equals: ZnMimeType textPlain.
+			self assert: response statusLine code equals: 200.
+			self assert: (response entity string includesSubstring: 'POST').
+			self assert: (response entity string includesSubstring: data) ]
+]
+
+{ #category : 'tests' }
+ZnEasyTest >> testPut [
+	self
+		withServerDo: [ :server |
+			| response data |
+			data := String streamContents: [ :stream | 1 to: 32 do: [ :each | stream nextPut: 'abc' atRandom ] ].
+			response := ZnEasy
+				put:
+					(server localUrl
+						addPathSegment: 'echo';
+						yourself)
+				data: (ZnEntity text: data).
+			self assert: response headers contentType equals: ZnMimeType textPlain.
+			self assert: response statusLine code equals: 200.
+			self assert: (response entity string includesSubstring: 'PUT').
+			self assert: (response entity string includesSubstring: data) ]
+]
+
+{ #category : 'tests' }
+ZnEasyTest >> testTimeout [
+	self withServerDo: [ : server |
+		self
+			should: [
+				ZnOptions globalDefault clone
+					at: #socketStreamTimeout put: 1; 
+					during: [ ZnEasy get: (server localUrl addPathSegment: 'echo'; queryAt: 'delay' put: '2'; yourself) ] ]
+			raise: ConnectionTimedOut ]
+]
+
+{ #category : 'private' }
+ZnEasyTest >> withServerDo: block [
+	ZnServer withOSAssignedPortDo: block
+]

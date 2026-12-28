@@ -1,0 +1,59 @@
+"
+I am a command to inline selected temp variable (represented by source node)
+"
+Class {
+	#name : 'SycInlineTempCommand',
+	#superclass : 'SycSourceCodeRefactoringCommand',
+	#category : 'SystemCommands-SourceCodeCommands',
+	#package : 'SystemCommands-SourceCodeCommands'
+}
+
+{ #category : 'converting' }
+SycInlineTempCommand >> asRefactorings [ 
+	| assignment |
+	assignment := self sourceNode methodNode assignmentNodes
+		detect: [:each | each variable = self sourceNode ].
+
+	^ { ReInlineTemporaryRefactoring
+		inline: assignment sourceInterval
+		from: self method selector
+		in: self method origin }
+
+]
+
+{ #category : 'testing' }
+SycInlineTempCommand >> canBeExecuted [
+
+	^ super canBeExecuted and: [ self context isTempVariableSelected ]
+]
+
+{ #category : 'execution' }
+SycInlineTempCommand >> executeRefactoring [
+
+	| assignment |
+	assignment := self sourceNode methodNode assignmentNodes detect: [ :each | each variable = self sourceNode ].
+
+	^ { ((ReInlineTemporaryDriver newApplication: self application)
+		   scopes: refactoringScopes
+		   interval: assignment sourceInterval
+		   selector: self method selector
+		   class: self method origin) runRefactoring }
+]
+
+{ #category : 'accessing' }
+SycInlineTempCommand >> iconName [
+
+	^ #smallRightFlush
+]
+
+{ #category : 'accessing' }
+SycInlineTempCommand >> name [
+
+	^ 'Inline temp'
+]
+
+{ #category : 'accessing' }
+SycInlineTempCommand >> order [
+
+	^ 1.4
+]

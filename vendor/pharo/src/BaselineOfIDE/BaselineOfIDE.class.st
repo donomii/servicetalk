@@ -1,0 +1,302 @@
+"
+This baseline is used to generate Pharo images from the local clone of pharo-project/pharo repository. 
+
+Depends on:
+- BasicTools
+- Traits
+- Shift
+- Slots
+- Athens
+
+Load type: 
+- linear
+
+Installs:
+- Epicea
+- decompiler
+- tests
+- refactoring
+- GT Tools
+- Versionner
+- TxText
+- OSWindow
+- QualityAssistant
+- some other packages
+ 
+"
+Class {
+	#name : 'BaselineOfIDE',
+	#superclass : 'BaselineOf',
+	#classVars : [
+		'Initialized'
+	],
+	#category : 'BaselineOfIDE-Baseline',
+	#package : 'BaselineOfIDE',
+	#tag : 'Baseline'
+}
+
+{ #category : 'baselines' }
+BaselineOfIDE >> baseline: spec [
+
+	<baseline>
+	spec for: #common do: [
+		spec postLoadDoIt: #postload:package:.
+		spec baseline: 'BasicTools'.
+		spec
+			package: 'Tool-MorphicProfiler'
+			with: [ spec requires: #( 'BasicTools' ) ].
+		spec baseline: 'Athens'.
+		spec baseline: 'Flashback'.
+
+		self
+			load: 'Shift' group: 'shift-tests' spec: spec;
+			load: 'Traits' group: 'traits-tests' spec: spec;
+			load: 'Slot' group: 'slot-tests' spec: spec;
+			load: 'Clap' group: 'Development' spec: spec.
+
+		spec
+			baseline: 'SUnit' with: [ spec loads: #( 'Tests' 'UITests' ) ].
+		self
+			load: 'EnlumineurFormatter' group: 'Tests' spec: spec;
+			load: 'Reflectivity' group: 'tests' spec: spec;
+			load: 'DebugPoints' group: 'Tests' spec: spec;
+			load: 'Refactoring' group: 'Tests' spec: spec.
+
+		spec package: 'Math-Operations-Extensions-Tests'.
+		spec package: 'Network-Tests'.
+		spec package: 'Network-Mail-Tests'.
+		spec package: 'Rubric-SpecFindReplaceDialog'.
+
+		spec package: 'OpalCompiler-UI'.
+		spec package: 'OpalCompiler-UI-Tests'.
+
+		self load: 'Monticello' group: 'Tests' spec: spec.
+		self load: 'Metacello' group: 'Tests' spec: spec.
+		self load: 'Regex' group: 'Tests' spec: spec.
+
+		spec baseline: 'ReflectionMirrors'.
+		spec baseline: 'QA'.
+		spec baseline: 'GeneralTests'.
+
+		"Later we will load the UI of enlumineur probably here
+		"
+		spec baseline: 'Shout'.
+		spec baseline: 'OSWindow'.
+		
+
+		self load: 'Epicea' group: 'Browsers' spec: spec.
+
+		spec baseline: 'Misc'.
+
+		self load: 'Fuel' group: 'Tests' spec: spec.
+
+		self load: 'Keymapping' group: 'Tests' spec: spec.
+
+		spec baseline: 'Zodiac'.
+		spec baseline: 'SortFunctions'.
+		spec baseline: 'Equals'.
+
+		self load: 'NewValueHolder' group: 'tests' spec: spec.
+		spec package: 'STON-Extensions'.
+
+		spec package: 'BaselineOfKernel'.
+		spec package: 'BaselineOfCompiler'.
+		spec package: 'BaselineOfFileSystem'.
+		spec package: 'BaselineOfMonticello'.
+		spec package: 'BaselineOfMetacello'.
+		spec package: 'BaselineOfPharoBootstrap'.
+		spec baseline: 'ReferenceFinder'.
+		spec baseline: 'ClassParser'.
+
+
+		self
+			load: 'Calypso'
+			group: #( 'FullEnvironment' 'SystemBrowser' 'Tests' )
+			spec: spec.
+		spec baseline: 'Ring'.
+		spec baseline: 'HeuristicCompletion'.
+		spec package: 'Tool-DependencyAnalyser-UI-Tab' with: [
+			"Depends also on the dependency analyser in newtools"
+			spec requires: #('Calypso') ].
+		self specCode: spec.
+		self roassal: spec.
+		self microdown: spec.
+		self newTools: spec.
+		self drTests: spec.
+
+		spec project: 'Clap-UI' copyFrom: 'Clap' with: [ spec loads: #('UI') ].
+
+		spec package: #'BeautifulComments'  with: [ spec requires:  #( 'Microdown') ].
+		
+		spec package: 'IconPacks'.
+		spec package: 'Kernel-ExtraUtils' ]
+]
+
+{ #category : 'actions' }
+BaselineOfIDE >> classNamed: aSymbol [
+
+	^ self class environment classNamed: aSymbol
+]
+
+{ #category : 'baselines - dependencies' }
+BaselineOfIDE >> documentBrowserCore: spec [
+
+	spec baseline: 'NewToolsDocumentBrowser' with: [
+		spec
+			repository: (self classNamed: #BaselineOfPharo) documentBrowserRepository;
+			loads: 'Core+Tests' ]
+]
+
+{ #category : 'baselines - dependencies' }
+BaselineOfIDE >> drTests: spec [
+
+	spec
+		baseline: 'TestRunner';
+		baseline: 'DrTests'
+]
+
+{ #category : 'private - loading' }
+BaselineOfIDE >> load: aProject group: aGroupName spec: spec [
+
+	spec baseline: aProject with: [ spec loads: aGroupName ]
+]
+
+{ #category : 'actions' }
+BaselineOfIDE >> loadExtraTools [
+	"Load NewTools-DocumentBrowser-GitHubResource packages depending on Iceberg GitHub plugin"
+
+	Metacello new
+		baseline: 'NewToolsDocumentBrowser';
+		repository: (self classNamed: #BaselineOfPharo) documentBrowserRepository;
+		onConflictUseIncoming;
+		load.
+
+	"Hack: Document Browser is loaded in 2 steps because of the dependency of some packages to Iceberg.
+	The 2nd load is done through Metacello that adds new project registrations in Iceberg (user, not system).
+	We then remove these last registrations."
+	#('NewTools-DocumentBrowser' 'iceberg') do: [ :repositoryName | | foundRepo |
+		foundRepo := IceRepository registry 
+			detect: [ :repo | repo name = repositoryName ]
+			ifNone: [ self error: repositoryName , ' not found in Iceberg registry!' ].
+		IceRepository unregisterRepository: foundRepo ifAbsent: [ "ignore" ] ].
+]
+
+{ #category : 'actions' }
+BaselineOfIDE >> loadIceberg [
+
+	Metacello new
+		baseline: 'Iceberg';
+		repository: (self classNamed: #BaselineOfPharo) icebergRepository;
+		onConflictUseLoaded;
+		load.
+	(self classNamed: #Iceberg) enableMetacelloIntegration: true.
+
+	OSEnvironment current at: #GITHUB_TOKEN ifPresent: [ :token |
+			| credentials |
+			credentials := (self classNamed: #IceTokenCredentials) new
+				               username:
+					               (OSEnvironment current at: #GITHUB_USER ifAbsent: [ self error: 'Github token was found but not the github user associated to this token.' ]);
+				               token: token;
+				               host: 'github.com';
+				               yourself.
+
+			(self classNamed: #IceCredentialStore) current storeCredential: credentials forHostname: 'github.com'.
+			'Using authentification for Github API' traceNewLine ].
+
+	IcebergSystemProjectRecorder register
+]
+
+{ #category : 'actions' }
+BaselineOfIDE >> makeCalypsoDefaultBrowser [
+
+	(self classNamed: #ClyBrowserMorph) beAllDefault.
+]
+
+{ #category : 'baselines - dependencies' }
+BaselineOfIDE >> microdown: spec [ 
+
+	spec baseline: 'Microdown' with: [ 
+		spec 
+			repository: (self classNamed: #BaselineOfPharo) microdownRepository;
+			loads: #('RichText' 'ForPharo') ]
+]
+
+{ #category : 'baselines - dependencies' }
+BaselineOfIDE >> newTools: spec [ 
+
+	spec baseline: 'NewTools' with: [
+		spec 
+			repository: (self classNamed: #BaselineOfPharo) newToolsRepository;
+			loads: #('default') ].
+]
+
+{ #category : 'actions' }
+BaselineOfIDE >> postload: loader package: packageSpec [
+	"Ignore pre and post loads if already executed"
+
+	Initialized = true ifTrue: [ ^ self ].
+
+	"collect and process the standard tools registrations"
+	self tools initDefaultToolSet.
+
+	EpMonitor current enable.
+
+	self tools
+		register: ExternalChangesBrowser as: #changeList;
+		register: StFileSystemPresenter as: #fileList;
+		register: StFinderPresenter as: #finder;
+		register: StProcessBrowser as: #processBrowser;
+		register: StOpenFilePresenter as: #fileDialog;
+		register: StSaveFilePresenter as: #fileSaveDialog;
+		register: StOpenDirectoryPresenter as: #directoryDialog;
+		register: FontChooser as: #fontChooser;
+		register: StSettingsBrowser as: #settingsBrowser.
+
+	OCProgramNode formatterClass: (self class environment at: #EFFormatter ifAbsent: [ OCSimpleFormatter ]).
+
+	Color flushCache.
+
+	"Morphic answers an empty icon pack until a pack is set. IconPacks downloads the default one"
+	ThemeIcons current: ThemeIcons loadDefault.
+
+	RubTextFieldArea defaultFindReplaceServiceClass: SpRubFindReplaceService.
+	RubEditingArea defaultFindReplaceServiceClass: SpRubFindReplaceService.
+
+	RubCharacterScanner initialize.
+
+	RubAbstractTextArea highlightMessageSend: true.
+
+	SDL_Event initialize.
+
+	HiRulerBuilderTest initialize.
+
+	"Making HeuristicCompletion the default completion engine"
+	RubSmalltalkEditor completionEngineClass: CoCompletionEngine.
+
+	self loadIceberg.
+	self loadExtraTools.
+	self makeCalypsoDefaultBrowser.
+
+	Initialized := true
+]
+
+{ #category : 'baselines - dependencies' }
+BaselineOfIDE >> roassal: spec [
+
+	spec 
+		baseline: 'Roassal' 
+ 		with: [ 
+			spec 
+				repository: (self classNamed: #BaselineOfPharo) roassalRepository;
+    			loads: #( 'Core' 'Tests') ]
+]
+
+{ #category : 'baselines - dependencies' }
+BaselineOfIDE >> specCode: spec [
+
+	spec baseline: 'SpecCode' with: [ 
+		spec
+			repository: (self classNamed: #BaselineOfPharo) specRepository;
+			className: 'BaselineOfSpec2';
+			loads: #('Code' 'CodeTests') ]
+]

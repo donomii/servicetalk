@@ -1,0 +1,24 @@
+Class {
+	#name : 'BaselineOfKeymapping',
+	#superclass : 'BaselineOf',
+	#category : 'BaselineOfKeymapping',
+	#package : 'BaselineOfKeymapping'
+}
+
+{ #category : 'baselines' }
+BaselineOfKeymapping >> baseline: spec [
+
+	<baseline>
+	spec for: #common do: [
+			spec baseline: 'MenuRegistration'.
+
+			spec
+				package: 'Keymapping-Core';
+				package: 'Keymapping-KeyCombinations' with: [ spec requires: #( 'Keymapping-Core' ) ];
+				package: 'Keymapping-Pragmas' with: [ spec requires: #( 'Keymapping-Core' 'MenuRegistration' ) ];
+				package: 'Keymapping-Tests' with: [ spec requires: #( 'Keymapping-Core' 'Keymapping-KeyCombinations' ) ].
+
+			spec
+				group: 'Core' with: #( 'Keymapping-Core' 'Keymapping-KeyCombinations' 'Keymapping-Pragmas' );
+				group: 'Tests' with: #( 'Core' 'Keymapping-Tests' ) ]
+]

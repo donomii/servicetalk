@@ -1,0 +1,21 @@
+"
+I am a command to install watchpoints on readings of a variable
+"
+Class {
+	#name : 'ClyDebugWatchOnVariableReadCommand',
+	#superclass : 'ClyDebugWatchOnVariableCommand',
+	#category : 'Calypso-SystemPlugins-DebugPoints-Browser',
+	#package : 'Calypso-SystemPlugins-DebugPoints-Browser'
+}
+
+{ #category : 'accessing' }
+ClyDebugWatchOnVariableReadCommand class >> accessStrategy [
+
+	^ #read
+]
+
+{ #category : 'accessing' }
+ClyDebugWatchOnVariableReadCommand >> name [
+
+	^ 'Watch on read'
+]

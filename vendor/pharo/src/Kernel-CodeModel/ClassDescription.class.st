@@ -1,0 +1,1130 @@
+"
+I add a number of facilities to basic Behaviors:
+	Named instance variables
+	Category organization for methods
+	The notion of a name of this class (implemented as subclass responsibility)
+	Logging changes on a file
+	Most of the mechanism for fileOut.
+	
+I am an abstract class, in particular, my facilities are intended for inheritance by two subclasses, Class and Metaclass.
+"
+Class {
+	#name : 'ClassDescription',
+	#superclass : 'Behavior',
+	#instVars : [
+		'protocols'
+	],
+	#category : 'Kernel-CodeModel-Classes',
+	#package : 'Kernel-CodeModel',
+	#tag : 'Classes'
+}
+
+{ #category : 'testing' }
+ClassDescription class >> isAbstract [
+
+	^ self == ClassDescription
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> addInstVarNamed: aString [
+	"Add the argument, aString, as one of the receiver's instance variables."
+	<reflection: 'Class structural modification - Instance variable modification'>
+	self subclassResponsibility
+]
+
+{ #category : 'protocols' }
+ClassDescription >> addProtocol: aProtocol [
+
+	| oldProtocols protocol protocolName |
+	protocolName := aProtocol isString ifTrue: [ aProtocol trimBoth ] ifFalse: [ aProtocol name ].
+	protocolName ifEmpty: [ protocolName := Protocol unclassified ].
+	(self hasProtocol: protocolName) ifTrue: [ ^ self protocolNamed: protocolName ].
+
+	protocol := Protocol named: protocolName class: self.
+
+	oldProtocols := self protocolNames copy.
+
+	protocols := protocols copyWith: protocol.
+
+	"For now extensions are managed via protocols. If the protocol represent an extension we need to make sure the corresponding package exists."
+	protocol isExtensionProtocol ifTrue: [ self packageOrganizer ensurePackageOfExtensionProtocol: protocol ].
+	self codeChangeAnnouncer  announce: (ProtocolAdded in: self protocol: protocol).
+	^ protocol
+]
+
+{ #category : 'accessing - instances and variables' }
+ClassDescription >> allInstVarNames [
+	"Answer an Array of the receiver's instance variable names."
+	<reflection: 'Class structural inspection - Instance variable inspection'>
+
+	^self allSlots collect: [ :each | each name ] as: Array
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> allInstVarNamesEverywhere [
+	"Answer the set of inst var names used by the receiver, all superclasses, and all subclasses"
+	<reflection: 'Class structural inspection - Instance variable inspection'>
+	^ self withAllSuperAndSubclasses flatCollectAsSet: [ :cls | cls instVarNames ]
+]
+
+{ #category : 'obsolete subclasses' }
+ClassDescription >> allLocalCallsOn: aSymbol [
+	"Answer all the methods that call on aSymbol, anywhere in my class hierarchy."
+
+	^ self instanceSide withAllSuperAndSubclasses flatCollect: [ :class |
+			(class thoroughWhichMethodsReferTo: aSymbol), (class class thoroughWhichMethodsReferTo: aSymbol)]
+]
+
+{ #category : 'accessing - method dictionary' }
+ClassDescription >> allSelectorsInProtocol: protocol [
+	"Answer a list of all the method selectors of the receiver and all its superclasses that are in the protocol as parameter."
+
+	^ self withAllSuperclasses flatCollectAsSet: [ :class | class selectorsInProtocol: protocol ]
+]
+
+{ #category : 'pool variable' }
+ClassDescription >> allSharedPools [
+	"Answer an ordered collection of the shared pools the receiver shares, including those defined  in the superclasses of the receiver."
+	<reflection: 'Class structural inspection - Shared pool inspection'>
+	^ OrderedCollection new
+]
+
+{ #category : 'slots' }
+ClassDescription >> allSlots [
+	<reflection: 'Class structural inspection - Slot inspection'>
+	^self classLayout allVisibleSlots
+]
+
+{ #category : 'enumerating' }
+ClassDescription >> allUnreferencedInstanceVariables [
+	"Return a list of the instance variables known to the receiver which are not referenced"
+
+	^ self allSlots reject: [:slot | slot isReferenced]
+]
+
+{ #category : 'accessing - method dictionary' }
+ClassDescription >> announceRecategorizationOf: compiledMethod oldProtocol: oldProtocol [
+	"We do not want to do anything when it comes from Traits."
+
+	compiledMethod isFromTrait ifTrue: [ ^ self ].
+
+	self packageOrganizer repackageMethod: compiledMethod oldProtocol: oldProtocol newProtocol: compiledMethod protocol.
+	self codeChangeAnnouncer announce: (MethodRecategorized method: compiledMethod oldProtocol: oldProtocol)
+]
+
+{ #category : 'authors' }
+ClassDescription >> authors [
+	"Returns a bag representing the author frequency based on the latest version of the methods of the receiver."
+
+	^(self methods, self classSide methods) collect: [ :each | each author ] as: Bag
+]
+
+{ #category : 'accessing - comment' }
+ClassDescription >> classCommentBlank [
+
+	^ 'Write the comment in the first person, as the class speaking ("I represent..."). Keep the sections in this order, drop the last two (Internal representation, Implementation points) when they have nothing to say, and never leave a placeholder. Only include sections that provide information not readily available from the code. Omit irrelevant sections rather than filling them with generic statements.
+
+Describe the concept represented by this class and the problem it addresses. Focus on its role in the design, rather than restating what its methods do. Describe me in a short paragraph, e.g. "I represent a paragraph of text." This paragraph can mention the main collaborators (not the tests) and one or two key messages.
+
+## Examples
+
+One code block calling a class-side <example>/<script> method.
+The example in the class comment should always refer to an executable method. This way tools can check that the example can still be executed. 
+
+```
+MyClass exampleDefault
+```
+
+## Design Rationale
+
+Explain why the class is designed this way. Document decisions that cannot be easily inferred from the code.
+Use bullets.
+
+Consider:
+- Why this abstraction or design was chosen over alternatives.
+- Important trade-offs and constraints.
+- Non-obvious design choices or seemingly unusual behavior.
+- Properties the design intentionally preserves.
+
+Examples:
+- "We use a linked list rather than an array because..."
+- "This class deliberately avoids caching because..."
+- "The separation between these two objects allows..."
+
+Describe the intended usage and lifecycle of instances. Who creates me and who uses me. Do not mention tests. 
+
+A few numbered steps telling the story of my instances: who creates them (which class and method), 
+who keeps them, who uses them and how (which messages they send me), and how they change or go away. 
+Name the collaborating classes and methods (`MyCreator>>createSomething`), checked against the senders and references in the image. 
+For a hierarchy, write this section once in the root class ("who creates and who uses them"); subclasses only add what is 
+specific to them.
+
+## Usage 
+
+Consider:
+- **Mutability:** Is the object immutable, mutable, or partially mutable?
+- **Reusability:** Is it intended to be reused across multiple operations, or consumed by a single use?
+- **Thread safety:** Can it be safely shared across threads? Are there concurrency restrictions?
+- **Statefulness:** Does it maintain state between operations? Does its behavior depend on previous interactions?
+- **Lifecycle:** Who creates and owns instances? When do they become invalid or need to be discarded?
+
+Examples:
+- "Instances are immutable and can safely be shared across threads."
+- "An instance represents a single compilation attempt and should not be reused."
+- "Instances are mutable but are not intended to be accessed concurrently."
+
+## Implementation Notes
+
+Document implementation decisions, constraints, performance considerations, and technical subtleties that future maintainers should understand before changing the implementation.
+
+Examples:
+- "The lookup is intentionally linear because..."
+- "This uses weak references to avoid..."
+- "Changing the order of these operations would break..."
+
+## Invariants and Assumptions
+
+Document important invariants, assumptions, and preconditions that are not sufficiently expressed by the code.
+
+Distinguish between guarantees provided by this class and assumptions imposed by its clients or environment.
+
+Examples:
+- "The collection is always sorted by..."
+- "All nodes must belong to the same..."
+- "The caller guarantees that the input has already been validated."
+'
+]
+
+{ #category : 'subclass creation' }
+ClassDescription >> classInstaller [
+	"Answer the class responsible of creating subclasses of myself in the system."
+
+	^ self isAnonymous
+		  ifTrue: [ Smalltalk anonymousClassInstaller ]
+		  ifFalse: [ Smalltalk classInstaller ]
+]
+
+{ #category : 'accessing - parallel hierarchy' }
+ClassDescription >> classSide [
+	"Return the metaclass of the couple class/metaclass. Useful to avoid explicit test."
+	"Point classSide >>> Point class"
+	"Point class classSide >>> Point class"
+	<reflection: 'Class structural inspection - Class/Metaclass shift'>
+	^ self subclassResponsibility
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> classThatDefinesInstVarNamed: instVarName [
+	<reflection: 'Class structural inspection - Instance variable inspection'>
+	^self
+		slotNamed: instVarName
+		 ifFound: [ :slot | slot definingClass  ]
+		 ifNone: nil
+]
+
+{ #category : 'printing' }
+ClassDescription >> classVariablesOn: aStream [
+	"Write my class variable names separated by spaces on the argument."
+
+	self classVarNames
+		do: [ :each | aStream nextPutAll: each ]
+		separatedBy: [ aStream space ]
+]
+
+{ #category : 'printing' }
+ClassDescription >> classVariablesString [
+	"Answer a string of my class variable names separated by spaces."
+
+	^ String streamContents: [ :stream | self classVariablesOn: stream ]
+]
+
+{ #category : 'protocols' }
+ClassDescription >> classify: selector under: aProtocol [
+
+	| oldProtocol newProtocol |
+	oldProtocol := self protocolOfSelector: selector.
+
+	"In case the method is already classified and we say to classify it under nil, we do not update the protocol."
+	(aProtocol isNil and: [ oldProtocol isNotNil ]) ifTrue: [ ^ self ].
+	
+	"If we try to classify the method as an extension of its own package, just unclassify the method to avoid any weird state where the method could be considered as an extension or not depending on the interpretation."
+	(self isProtocolExtensionFromTheSamePackage: aProtocol) ifTrue: [
+		^ self classify: selector under: Protocol unclassified ].
+
+	(newProtocol := self ensureProtocol: aProtocol) = oldProtocol ifTrue: [ ^ self ].
+
+	oldProtocol ifNotNil: [
+		oldProtocol removeMethodSelector: selector.
+		self removeProtocolIfEmpty: oldProtocol ].
+
+	newProtocol addMethodSelector: selector.
+
+	"During the first classification of a method we dont need to announce the classification because users can subscribe to the method added announcement."
+	oldProtocol ifNotNil: [ self notifyOfRecategorizedSelector: selector from: oldProtocol to: newProtocol ]
+]
+
+{ #category : 'accessing - comment' }
+ClassDescription >> comment [
+
+	self subclassResponsibility
+]
+
+{ #category : 'accessing - comment' }
+ClassDescription >> commentStamp [
+	
+	self subclassResponsibility
+]
+
+{ #category : 'accessing - class hierarchy' }
+ClassDescription >> commonSuperclassWith: aClass [
+	"Return the closest class that is both in my hierarchy and in the one of aClass, both included. This is symmetric: if one of the two inherits from the other, that is the answer"
+
+	<reflection: 'Class structural inspection - Iterating and querying hierarchy'>
+	^ self withAllSuperclasses detect: [ :class | aClass withAllSuperclasses includes: class ] ifNone: nil
+]
+
+{ #category : 'slots' }
+ClassDescription >> definesSlot: aSlot [
+	"Return true whether the receiver defines an instance variable named aString"
+	<reflection: 'Class structural inspection - Slot inspection'>
+	^ self slots identityIncludes: aSlot
+]
+
+{ #category : 'slots' }
+ClassDescription >> definesSlotNamed: aString [
+	"Return true whether the receiver defines an instance variable named aString."
+	<reflection: 'Class structural inspection - Slot inspection'>
+
+	^ self slotNames includes: aString
+]
+
+{ #category : 'dependencies' }
+ClassDescription >> dependentClasses [
+	"Return the list of classes used myself"
+
+	| classes |
+	classes := Set new.
+
+	"A class depends on its superclass"
+	self superclass ifNotNil: [ :class | classes add: class ].
+
+	"We unify a class and its metaclass"
+	self methods , self classSide methods do: [ :method |
+		method literalsDo: [ :literal | "We also check if the method is not an extension"
+			(literal isVariableBinding and: [ literal isGlobalClassNameBinding and: [ method isExtension not ] ]) ifTrue: [ classes add: literal value ] ] ].
+
+	^ classes asArray
+]
+
+{ #category : 'queries - protocols' }
+ClassDescription >> ensureProtocol: aProtocol [
+	"I can take a Protocol or a protocol name as paramater.
+	
+	If my parameter is a name, I'll return a protocol associated with it. A new one if needed.
+	If my parameter is a Protocol, I'll return it if it comes from me or I'll create one of the same name."
+
+	aProtocol ifNil: [ ^ self ensureProtocol: Protocol unclassified ].
+
+	^ self addProtocol: aProtocol
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> extendingPackages [
+	"the extending packages of a class are the packages that extend it."
+
+	^ (self localMethods , self classSide localMethods select: [ :each | each isExtension ])
+		  flatCollect: [ :each | each extensionPackages ]
+		  as: IdentitySet
+]
+
+{ #category : 'protocols' }
+ClassDescription >> extensionProtocols [
+
+	^ self protocols select: [ :protocol | protocol isExtensionProtocol ]
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> extensionSelectors [
+	^ self extendingPackages flatCollect: [ :each | each extensionSelectorsForClass: self ]
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> forceNewFrom: anArray [
+    "Create a new instance of the class and fill
+    its instance variables up with the array."
+    | object max |
+
+    object := self new.
+    max := self instSize.
+    anArray doWithIndex: [:each :index |
+        index > max ifFalse:
+            [object instVarAt: index put: each]].
+    ^ object
+]
+
+{ #category : 'accessing - parallel hierarchy' }
+ClassDescription >> hasClassSide [
+	<reflection: 'Class structural inspection - Class/Metaclass shift'>
+	^self subclassResponsibility
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> hasInstVarNamed: aString [
+	"Return true whether the receiver defines an instance variable named aString."
+	<reflection: 'Class structural inspection - Instance variable inspection'>
+	^ self instVarNames includes: aString
+]
+
+{ #category : 'protocols' }
+ClassDescription >> hasProtocol: aProtocol [
+
+	^ self protocolNames includes: (aProtocol isString ifTrue: [ aProtocol ] ifFalse: [ aProtocol name ])
+]
+
+{ #category : 'pool variable' }
+ClassDescription >> hasSharedPools [
+	"Only a class may have shared pools"
+	<reflection: 'Class structural inspection - Shared pool inspection'>
+	^ false
+]
+
+{ #category : 'slots' }
+ClassDescription >> hasSlot: aSlot [
+	"Return true whether the receivers hierarchy defines an instance variable named aString."
+
+	^ self allSlots identityIncludes: aSlot
+]
+
+{ #category : 'slots' }
+ClassDescription >> hasSlotNamed: aString [
+	"Return true whether the receiver defines an instance variable named aString.
+	this includes non-visible slots"
+	<reflection: 'Class structural inspection - Slot inspection'>
+	^ self classLayout hasSlotNamed: aString
+]
+
+{ #category : 'pool variable' }
+ClassDescription >> includesSharedPoolNamed:  aSharedPoolString [
+	"Answer whether the receiver uses the shared pool named aSharedPoolString"
+	<reflection: 'Class structural inspection - Shared pool inspection'>
+	^ self sharedPools anySatisfy: [:each | each name = aSharedPoolString]
+]
+
+{ #category : 'initialization' }
+ClassDescription >> initialize [
+
+	super initialize.
+	self resetProtocols
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> instVarIndexFor: instVarName [
+	"Answer the index of the named instance variable."
+	<reflection: 'Class structural inspection - Instance variable inspection'>
+	^self instVarIndexFor: instVarName ifAbsent: 0
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> instVarIndexFor: instVarName ifAbsent: aBlock [
+	"Answer the index of the named instance variable."
+	<reflection: 'Class structural inspection - Instance variable inspection'>
+	^self
+		slotNamed: instVarName
+		ifFound: [ :slot | slot isVirtual ifTrue: [aBlock value] ifFalse: [slot index]]
+		ifNone: aBlock
+]
+
+{ #category : 'private' }
+ClassDescription >> instVarMappingFrom: oldClass [
+	"Return the mapping from instVars of oldClass to new class that is used for converting old instances of oldClass."
+	| oldInstVarNames |
+	oldInstVarNames := oldClass allInstVarNames.
+	^self allInstVarNames
+			collect: [:instVarName | oldInstVarNames indexOf: instVarName]
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> instVarNames [
+	"Answer an Array of the receiver's instance variable names."
+	<reflection: 'Class structural inspection - Instance variable inspection'>
+	^self slots collect: [ :each | each name ]
+]
+
+{ #category : 'accessing - parallel hierarchy' }
+ClassDescription >> instanceSide [
+	"Return the class of the couple class/metaclass. Useful to avoid explicit test."
+	"Point instanceSide >>> Point"
+	"Point class instanceSide >>> Point"
+	<reflection: 'Class structural inspection - Class/Metaclass shift'>
+	^ self subclassResponsibility
+]
+
+{ #category : 'printing' }
+ClassDescription >> instanceVariablesOn: aStream [
+	"Write my instance variable names separated by spaces on the argument."
+
+	self localSlots
+		do: [ :each | aStream nextPutAll: each name ]
+		separatedBy: [ aStream space ]
+]
+
+{ #category : 'printing' }
+ClassDescription >> instanceVariablesString [
+	"Answer a string of my instance variable names separated by spaces."
+
+	^ String streamContents: [ :stream | self instanceVariablesOn: stream ]
+]
+
+{ #category : 'accessing - parallel hierarchy' }
+ClassDescription >> isClassSide [
+	"Return true whether the receiver is a metaclass (in a couple class/metaclass sense)."
+	<reflection: 'Class structural inspection - Class/Metaclass shift'>
+	"Point isClassSide >>> false"
+	"Point class isClassSide >>> true"
+
+	^self == self classSide
+]
+
+{ #category : 'testing' }
+ClassDescription >> isDeprecated [
+	^ self package isDeprecated
+]
+
+{ #category : 'testing' }
+ClassDescription >> isExtended [
+
+	^ self extendingPackages isEmpty
+]
+
+{ #category : 'testing' }
+ClassDescription >> isExtendedInPackage: aPackage [
+	"returns true if aPackage defines an extension to this class"
+	^ aPackage extendsClass: self
+]
+
+{ #category : 'testing' }
+ClassDescription >> isInstalled [
+	"Return true if I am installed in the system (which is equivalent to me been part of my package organizer). Else, return false."
+
+	^ self packageOrganizer isClassInstalled: self
+]
+
+{ #category : 'accessing - parallel hierarchy' }
+ClassDescription >> isInstanceSide [
+	"Return true whether the receiver is a class (in a couple class/metaclass sense)."
+	"Point isInstanceSide >>> true"
+	"Point class isInstanceSide >>> false"
+	<reflection: 'Class structural inspection - Class/Metaclass shift'>
+	^ self isClassSide not
+]
+
+{ #category : 'accessing - deprecated parallel hierarchy' }
+ClassDescription >> isMeta [
+	<reflection: 'Class structural inspection - Class kind testing'>
+	^self isClassSide
+]
+
+{ #category : 'private' }
+ClassDescription >> isProtocolExtensionFromTheSamePackage: aProtocol [
+	"I return true if the protocol as parameter is an extension protocol and the concerned package is my origin package."
+
+	| protocolName |
+	aProtocol ifNil: [ ^ false ].
+
+	protocolName := aProtocol isString
+		                ifTrue: [ aProtocol ]
+		                ifFalse: [ aProtocol name ].
+
+	"If it is not an extension then there is no problem"
+	protocolName first = $* ifFalse: [ ^ false ].
+
+	^ (self packageOrganizer packageMatchingExtensionName: protocolName allButFirst) = self package
+]
+
+{ #category : 'testing' }
+ClassDescription >> isTaggedWith: aSymbol [
+
+	^ self packageTagName
+		  ifNil: [ false ]
+		  ifNotNil: [ :tag | tag = aSymbol ]
+]
+
+{ #category : 'private' }
+ClassDescription >> linesOfCode [
+	"An approximate measure of lines of code.
+	Includes comments, but excludes blank lines."
+
+	| lines |
+	lines := self localMethods inject: 0 into: [ :sum :each | sum + each linesOfCode ].
+	^ self isMeta
+		ifTrue: [ lines ]
+		ifFalse: [ lines + self classSide linesOfCode ]
+]
+
+{ #category : 'slots' }
+ClassDescription >> localSlots [
+	<reflection: 'Class structural inspection - Slot inspection'>
+
+	^ self slots select: [ :aSlot | aSlot isDefinedByOwningClass ]
+]
+
+{ #category : 'organization' }
+ClassDescription >> methodInstaller [
+
+	^ OCAnnouncingMethodInstaller new forExtendedBehavior
+]
+
+{ #category : 'protocols' }
+ClassDescription >> methodsInProtocol: protocol [
+
+	^ (self selectorsInProtocol: protocol) collect: [ :selector | self compiledMethodAt: selector ]
+]
+
+{ #category : 'slots' }
+ClassDescription >> needsSlotClassDefinition [
+    "return true if we define something else than InstanceVariableSlots or normal class variables"
+
+    ^ self slotsNeedFullDefinition or: [ self class slotsNeedFullDefinition ]
+]
+
+{ #category : 'private' }
+ClassDescription >> newInstanceFrom: oldInstance variable: variable size: instSize [
+	"Create a new instance of the receiver based on the given old instance.
+	The supplied map contains a mapping of the old instVar names into
+	the receiver's instVars"
+
+	| new  value |
+	variable
+		ifTrue: [ new := self basicNew: oldInstance basicSize ]
+		ifFalse: [ new := self basicNew ].
+
+	"Slot migration happens there"
+	self allSlots
+		do: [ :newSlot |
+			oldInstance class
+				slotNamed: newSlot name
+				ifFound: [ :oldSlot |
+					newSlot wantsInitialization ifTrue: [ self initializeSlots: new ].
+					value := oldSlot read: oldInstance.
+					newSlot write: value to: new ] ].
+	variable
+		ifTrue: [ 1 to: oldInstance basicSize do: [ :offset | new basicAt: offset put: (oldInstance basicAt: offset) ] ].
+	^ new
+]
+
+{ #category : 'accessing - method dictionary' }
+ClassDescription >> noteAddedSelector: aSelector meta: isMeta [
+	"A hook allowing some classes to react to adding of certain selectors"
+]
+
+{ #category : 'organization updating' }
+ClassDescription >> notifyOfRecategorizedSelector: selector from: oldProtocol to: newProtocol [
+	"If compiled method is not there, it meens it has been removed, not recategorized... so I skip
+	 the method recategorized announce"
+
+	self compiledMethodAt: selector ifPresent: [ :method | self announceRecategorizationOf: method oldProtocol: oldProtocol ]
+]
+
+{ #category : 'private' }
+ClassDescription >> numberOfMethods [
+	"count all methods that are local (not comming from a trait)"
+	| num |
+	num := self localMethods size.
+	^ self isMeta
+		ifTrue: [ num ]
+		ifFalse: [ num + self classSide numberOfMethods ]
+]
+
+{ #category : 'initialization' }
+ClassDescription >> obsolete [
+	"Make the receiver obsolete."
+	self superclass removeSubclass: self.
+	super obsolete
+]
+
+{ #category : 'accessing' }
+ClassDescription >> package [
+
+	^ self subclassResponsibility
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> package: aPackage [
+
+	(self packageOrganizer ensurePackage: aPackage) addClass: self.
+	^ self 
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> package: aPackage tag: aTag [
+
+	self
+		deprecated: 'Please use directly the package organizer'
+		on: '2026-03-23'
+		in: #Pharo14.
+	^ ((self packageOrganizer ensurePackage: aPackage) ensureTag: aTag) addClass: self
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> packageName [
+
+	^ self package ifNotNil: [ :package | package name ]
+]
+
+{ #category : 'accessing' }
+ClassDescription >> packageTag [
+	"Package tags are sub categories of packages to have a better organization of the packages."
+
+	^ self subclassResponsibility
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> packageTag: aTag [
+	(aTag isString ifTrue: [ self package ensureTag: aTag ] ifFalse: [ aTag ]) addClass: self
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> packageTagName [
+	"Package tags are sub categories of packages to have a better organization of the packages. I return the name of my package tag.."
+
+	^ self packageTag name
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> packages [
+	"the extending packages of a class are the packages that extend it."
+
+	^ self extendingPackages
+		  add: self package;
+		  yourself
+]
+
+{ #category : 'printing' }
+ClassDescription >> printOn: aStream [
+	aStream nextPutAll: self name
+]
+
+{ #category : 'protocols' }
+ClassDescription >> protocolNameOfSelector: aSelector [
+	"Return the protocol name including the method of the same name as the selector.
+	If the class does not includes a method of this name, returns nil. Maybe this should be changed for an error in the future."
+
+	^ (self protocolOfSelector: aSelector) ifNotNil: [ :protocol | protocol name ]
+]
+
+{ #category : 'protocols' }
+ClassDescription >> protocolNamed: aString [
+
+	^ self protocolNamed: aString ifAbsent: [ NotFound signalFor: aString ]
+]
+
+{ #category : 'protocols' }
+ClassDescription >> protocolNamed: aString ifAbsent: aBlock [
+
+	^ self protocols
+		  detect: [ :e | e name = aString ]
+		  ifNone: aBlock
+]
+
+{ #category : 'protocols' }
+ClassDescription >> protocolNames [
+	"Return the list of all the protocol names included in this class."
+
+	^ self protocols collect: [ :protocol | protocol name ]
+]
+
+{ #category : 'protocols' }
+ClassDescription >> protocolOfSelector: aSelector [
+	"Return the protocol including the method of the same name as the selector.
+	If the class does not includes a method of this name, returns nil. Maybe this should be changed for an error in the future."
+
+	^ self protocols
+		  detect: [ :each | each includesSelector: aSelector ]
+		  ifNone: [ nil ]
+]
+
+{ #category : 'protocols' }
+ClassDescription >> protocols [
+	"I return all the protocols contained in me.
+	In the past I was returning the protocol names but now I am returning the instances directly. If you want to deal with the names you can use #protocolNames."
+
+	^ protocols
+]
+
+{ #category : 'protocols' }
+ClassDescription >> protocols: aCollection [
+	
+	protocols := aCollection
+]
+
+{ #category : 'protocols' }
+ClassDescription >> removeEmptyProtocols [
+	"We copy protocols because it is usually bad to remove elements of a collection while iterating on it"
+
+	self protocols copy do: [ :protocol | self removeProtocolIfEmpty: protocol ]
+]
+
+{ #category : 'protocols' }
+ClassDescription >> removeFromProtocols: aSelector [
+
+	(self protocolOfSelector: aSelector) ifNotNil: [ :protocol |
+		protocol removeMethodSelector: aSelector.
+		self removeProtocolIfEmpty: protocol ]
+]
+
+{ #category : 'instance variables' }
+ClassDescription >> removeInstVarNamed: aString [
+	"Remove the argument, aString, as one of the receiver's instance variables."
+	<reflection: 'Class structural modification - Instance variable modification'>
+	^self removeSlot: (self slotNamed: aString)
+]
+
+{ #category : 'protocols' }
+ClassDescription >> removeNonexistentSelectorsFromProtocols [
+	"For each protocol, remove the selectors that are not present in the class.
+	
+	This is used when rebuilding a class. I remove all selectors coming from traits."
+
+	self protocols do: [ :protocol |
+			protocol methodSelectors
+				reject: [ :selector | self includesSelector: selector ]
+				thenDo: [ :selector | protocol removeMethodSelector: selector ] ]
+]
+
+{ #category : 'accessing - packages' }
+ClassDescription >> removePackageTag [
+	"Removing a package tag is the same as moving it to the root tag that is the uncategorized tag."
+
+	| package |
+	package := self package.
+	package moveClass: self toTag: package rootTag
+]
+
+{ #category : 'protocols' }
+ClassDescription >> removeProtocol: aProtocol [
+	"Remove all methods present in the given protocol (or protocol name) and remove the protocol.
+	Does nothing if the protocol does not exists."
+
+	| protocol |
+	(self hasProtocol: aProtocol) ifFalse: [ ^ self ].
+	protocol := self ensureProtocol: aProtocol.
+	protocol methodSelectors do: [ :sel | self removeSelector: sel ].
+	self removeProtocolIfEmpty: protocol 
+]
+
+{ #category : 'protocols' }
+ClassDescription >> removeProtocolIfEmpty: aProtocol [
+	"I take a protocol or a protocol name and remvoe it if it is empty."
+
+	| protocol oldProtocolNames |
+	(self hasProtocol: aProtocol) ifFalse: [ ^ self ].
+
+	protocol := self ensureProtocol: aProtocol.
+
+	protocol isEmpty ifFalse: [ ^ self ].
+
+	oldProtocolNames := self protocolNames.
+	protocols := protocols copyWithout: protocol.
+	self codeChangeAnnouncer  announce: (ProtocolRemoved in: self protocol: protocol)
+]
+
+{ #category : 'accessing - method dictionary' }
+ClassDescription >> removeSelector: selector [
+	"Remove the message whose selector is given from the method
+	dictionary of the receiver, if it is there. Answer nil otherwise."
+
+	<reflection: 'Class structural modification - Selector/Method modification'>
+	
+	^ self removeSelector: selector logged: true
+]
+
+{ #category : 'accessing - method dictionary' }
+ClassDescription >> removeSelector: selector logged: aBoolean [
+	"Remove the message whose selector is given from the method
+	dictionary of the receiver, if it is there. Answer nil otherwise."
+
+	<reflection: 'Class structural modification - Selector/Method modification'>
+	| method origin |
+	method := self compiledMethodAt: selector.
+	origin := method origin.
+
+	"Save the protocol in the properties so that method can still answer their protocol after been removed."
+	method propertyAt: #protocol put: (self protocolOfSelector: selector).
+	method removeFromPackage.
+	self removeFromProtocols: selector.
+
+	super removeSelector: selector.
+
+	aBoolean ifTrue: [ self codeChangeAnnouncer methodRemoved: method origin: origin ].
+]
+
+{ #category : 'protocols' }
+ClassDescription >> renameProtocol: anOldProtocol as: aNewProtocol [
+
+	| oldProtocol newProtocol |
+	(aNewProtocol isNil or: [ anOldProtocol isNil ]) ifTrue: [ ^ self ].
+
+	(self hasProtocol: anOldProtocol) ifFalse: [ ^ self ].
+	
+	"We should not be able to have a protocol that is an extension of the same class so let's skip the rename."
+	(self isProtocolExtensionFromTheSamePackage: aNewProtocol) ifTrue: [ 
+		^ self ].
+
+		oldProtocol := self ensureProtocol: anOldProtocol.
+		newProtocol := self ensureProtocol: aNewProtocol.
+
+		oldProtocol = newProtocol ifTrue: [ ^ self ].
+
+		newProtocol addAllMethodsFrom: oldProtocol.
+		oldProtocol resetMethodSelectors.
+		self removeProtocolIfEmpty: oldProtocol.
+
+	"I need to notify also the selector changes, otherwise Package will not notice"
+	newProtocol methodSelectors do: [ :each | self notifyOfRecategorizedSelector: each from: oldProtocol to: newProtocol ]
+]
+
+{ #category : 'organization' }
+ClassDescription >> reorganize [
+	"During fileIn, !Rectangle reorganize! allows Rectangle to seize control and treat the next chunk as its organization.  See the transfer of control where ReadWriteStream fileIn calls scanFrom:"
+
+	^ self
+]
+
+{ #category : 'protocols' }
+ClassDescription >> resetProtocols [
+
+	protocols := Array new
+]
+
+{ #category : 'protocols' }
+ClassDescription >> selectorsInProtocol: aProtocol [
+	"Answer a list of the selectors of the receiver that are in specific protocol (or protocol name)"
+
+	(self hasProtocol: aProtocol) ifFalse: [ ^ #(  ) ].
+
+	^ (self ensureProtocol: aProtocol) methodSelectors
+]
+
+{ #category : 'pool variable' }
+ClassDescription >> sharedPoolOfVarNamed: aString [
+	"Only classes may have shared pools"
+	<reflection: 'Class structural inspection - Shared pool inspection'>
+	^ nil
+]
+
+{ #category : 'printing' }
+ClassDescription >> sharedPoolString [
+	"Answer a string of my shared pools separated by spaces."
+
+	^String streamContents: [ :stream |
+		self sharedPoolStringOn: stream ]
+]
+
+{ #category : 'printing' }
+ClassDescription >> sharedPoolStringOn: aStream [
+	"Write my shared pools separated by dots on argument, aStream."
+
+	self sharedPools do:  [ :p | aStream nextPutAll: p name ] separatedBy: [ aStream nextPutAll: ' . ' ]
+]
+
+{ #category : 'pool variable' }
+ClassDescription >> sharedPools [
+	<reflection: 'Class structural inspection - Shared pool inspection'>
+	^ OrderedCollection new
+]
+
+{ #category : 'printing' }
+ClassDescription >> sharedPoolsOn: aStream [
+	"Answer a string of my shared pool names separated by spaces."
+
+	self sharedPools
+		do: [ :each |
+				aStream nextPutAll: (self environment
+					keyAtIdentityValue: each
+					ifAbsent: [
+						each isObsolete
+							ifTrue: [ each name ] "obsolete classes should be visible"
+							ifFalse: [ 'private' ] ]) ] "if class is from different environment, mark it as private"
+			separatedBy: [ aStream space ]
+]
+
+{ #category : 'pool variable' }
+ClassDescription >> sharedPoolsString [
+	"Answer a string of my shared pool names separated by spaces."
+
+	^String streamContents: [ :stream |
+		self sharedPools
+			do: [ :each |
+				stream nextPutAll: (self environment
+					keyAtIdentityValue: each
+					ifAbsent: [
+						each isObsolete
+							ifTrue: [ each name ] "obsolete classes should be visible"
+							ifFalse: [ 'private' ] ]) ] "if class is from different environment, mark it as private"
+			separatedBy: [ stream space ] ]
+]
+
+{ #category : 'slots' }
+ClassDescription >> slotNamed: aName [
+	<reflection: 'Class structural inspection - Slot inspection'>
+	^self classLayout resolveSlot: aName asSymbol
+]
+
+{ #category : 'slots' }
+ClassDescription >> slotNamed: aName ifFound: foundBlock [
+	<reflection: 'Class structural inspection - Slot inspection'>
+	^self slotNamed: aName ifFound: foundBlock ifNone: [ "do nothing" ]
+]
+
+{ #category : 'slots' }
+ClassDescription >> slotNamed: aName ifFound: foundBlock ifNone: exceptionBlock [
+	<reflection: 'Class structural inspection - Slot inspection'>
+	^self classLayout resolveSlot: aName ifFound: foundBlock ifNone: exceptionBlock
+]
+
+{ #category : 'slots' }
+ClassDescription >> slotNames [
+	<reflection: 'Class structural inspection - Slot inspection'>
+	^self slots collect: [ :each | each name ]
+]
+
+{ #category : 'accessing' }
+ClassDescription >> slots [
+	<reflection: 'Class structural inspection - Slot inspection'>
+	^self classLayout visibleSlots
+]
+
+{ #category : 'slots' }
+ClassDescription >> slotsNeedFullDefinition [
+	"return true if we define something else than InstanceVariableSlots"
+	^self slots anySatisfy: [ :each | each needsFullDefinition ]
+]
+
+{ #category : 'private' }
+ClassDescription >> spaceUsed [
+	^super spaceUsed + (self hasClassSide
+		ifTrue: [self classSide spaceUsed]
+		ifFalse: [0])
+]
+
+{ #category : 'storing' }
+ClassDescription >> storeOn: aStream [
+	"Classes and Metaclasses have global names."
+
+	aStream nextPutAll: self name
+]
+
+{ #category : 'initialization' }
+ClassDescription >> superclass: aSuperclass layout: aLayout [
+	layout := aLayout.
+
+	self
+		superclass: aSuperclass
+		methodDictionary: self emptyMethodDictionary
+		format: aLayout format
+]
+
+{ #category : 'initialization' }
+ClassDescription >> superclass: aClass methodDictionary: mDict format: fmt [
+	"Basic initialization of the receiver"
+
+	super superclass: aClass methodDictionary: mDict format: fmt.
+	self resetProtocols
+]
+
+{ #category : 'initialization' }
+ClassDescription >> superclass: aSuperclass withLayoutType: layoutType slots: slotArray [
+	| superLayout newScope newLayout |
+	superLayout := aSuperclass
+						ifNil: [ EmptyLayout instance ]
+						ifNotNil: [ aSuperclass classLayout ].
+	newScope := superLayout slotScope extend: slotArray.
+	newLayout := layoutType extending: superLayout scope: newScope host: self.
+	newLayout checkSanity.
+	self
+		superclass: aSuperclass
+		layout: newLayout
+]
+
+{ #category : 'accessing - method dictionary' }
+ClassDescription >> uncategorizedSelectors [
+
+	^ self selectorsInProtocol: Protocol unclassified
+]
+
+{ #category : 'pool variable' }
+ClassDescription >> usesLocalPoolVarNamed: aString [
+	<reflection: 'Class structural inspection - Shared pool inspection'>
+	^false
+]
+
+{ #category : 'pool variable' }
+ClassDescription >> usesPoolVarNamed: aString [
+	"Only classes may use a pool variable named: aString"
+	<reflection: 'Class structural inspection - Shared pool inspection'>
+	^ false
+]
+
+{ #category : 'queries' }
+ClassDescription >> whichMethodsAccess: instVarName [
+	"Answer the methods that access the argument, instVarName, as a named instance variable. Pay attention the instVarName variable should be used e.g., be part of a return, message send or assignment else the compiler optimize it away and the method will not return it."
+
+	^ self
+		slotNamed: instVarName
+		ifFound: [ :slot | self methods select: [ :m | slot isAccessedIn: m ] ]
+		ifNone: [ #() ]
+]
+
+{ #category : 'queries' }
+ClassDescription >> whichMethodsRead: instVarName [
+	"Answer the selectors whose methods read the argument, instVarName, as a named instance variable.
+	Pay attention the instVarName variable should be used e.g., be part of a return, message send or assignment else the compiler optimize it away and the method will not return it."
+
+	^ self
+		slotNamed: instVarName
+		ifFound: [ :slot | self methods select: [ :m | slot isReadIn: m ] ]
+		ifNone: [ #() ]
+]
+
+{ #category : 'queries' }
+ClassDescription >> whichMethodsWrite: instVarName [
+	"Answer the selectors whose methods write the argument, instVarName, as a named instance variable.
+	Pay attention the instVarName variable should be used e.g., be part of a return, message send or assignment else the compiler optimize it away and the method will not return it."
+
+	^ self
+		slotNamed: instVarName
+		ifFound: [ :slot | self methods select: [ :m | slot isWrittenIn: m ] ]
+		ifNone: [ #() ]
+]
+
+{ #category : 'queries' }
+ClassDescription >> whichSelectorsAccess: instVarName [
+	"Answer the selectors whose methods access the argument, instVarName, as a named instance variable. Pay attention the instVarName variable should be used e.g., be part of a return, message send or assignment else the compiler optimize it away and the method will not return it."
+
+	^ self
+		slotNamed: instVarName
+		ifFound: [ :slot | self selectors select: [ :sel | slot isAccessedIn: self>>sel ] ]
+		ifNone: [ #() ]
+]
+
+{ #category : 'queries' }
+ClassDescription >> whichSelectorsRead: instVarName [
+	"Answer the selectors whose methods read the argument, instVarName, as a named instance variable.
+	Pay attention the instVarName variable should be used e.g., be part of a return, message send or assignment else the compiler optimize it away and the method will not return it."
+
+	^ self
+		slotNamed: instVarName
+		ifFound: [ :slot | self selectors select: [ :sel | slot isReadIn: self >> sel ] ]
+		ifNone: [ #() ]
+]
+
+{ #category : 'queries' }
+ClassDescription >> whichSelectorsWrite: instVarName [
+	"Answer the selectors whose methods write the argument, instVarName, as a named instance variable.
+	Pay attention the instVarName variable should be used e.g., be part of a return, message send or assignment else the compiler optimize it away and the method will not return it."
+
+	^ self
+		slotNamed: instVarName
+		ifFound: [ :slot | self selectors select: [ :sel | slot isWrittenIn: self >> sel ] ]
+		ifNone: [ #() ]
+]

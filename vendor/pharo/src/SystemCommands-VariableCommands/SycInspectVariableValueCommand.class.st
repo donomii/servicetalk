@@ -1,0 +1,42 @@
+"
+Inspect variable value
+
+For live variables lile globals or class variables I open inspector on variable value.
+Also I open inspector on instance variable of class side because they also have live values.
+"
+Class {
+	#name : 'SycInspectVariableValueCommand',
+	#superclass : 'SycVariableNavigationCommand',
+	#category : 'SystemCommands-VariableCommands',
+	#package : 'SystemCommands-VariableCommands'
+}
+
+{ #category : 'testing' }
+SycInspectVariableValueCommand >> canBeExecuted [
+
+	super canBeExecuted ifFalse: [ ^ false ].
+
+	^ self context lastSelectedVariable isLive
+]
+
+{ #category : 'execution' }
+SycInspectVariableValueCommand >> executeRefactoring [
+
+	variables last openValueInspector
+]
+
+{ #category : 'accessing' }
+SycInspectVariableValueCommand >> fullBrowserOrder [
+
+	^ 1000
+]
+
+{ #category : 'accessing' }
+SycInspectVariableValueCommand >> iconName [
+	^#inspect
+]
+
+{ #category : 'accessing' }
+SycInspectVariableValueCommand >> name [
+	^'Inspect value'
+]

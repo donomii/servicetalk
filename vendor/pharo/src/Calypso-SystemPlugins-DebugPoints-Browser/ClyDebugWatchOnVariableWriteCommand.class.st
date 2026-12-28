@@ -1,0 +1,21 @@
+"
+I am a command to install watchpoints on writings of a variable
+"
+Class {
+	#name : 'ClyDebugWatchOnVariableWriteCommand',
+	#superclass : 'ClyDebugWatchOnVariableCommand',
+	#category : 'Calypso-SystemPlugins-DebugPoints-Browser',
+	#package : 'Calypso-SystemPlugins-DebugPoints-Browser'
+}
+
+{ #category : 'accessing' }
+ClyDebugWatchOnVariableWriteCommand class >> accessStrategy [
+
+	^ #write
+]
+
+{ #category : 'accessing' }
+ClyDebugWatchOnVariableWriteCommand >> name [
+
+	^ 'Watch on write'
+]

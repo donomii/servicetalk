@@ -1,0 +1,30 @@
+"
+Go backward in the navigation history
+
+I am a command to go back in the browser.
+I move browser to previous navigation state.
+
+By default I can be executed by alt+left shortcut
+"
+Class {
+	#name : 'ClyNavigateBrowserBackCommand',
+	#superclass : 'ClyBrowserNavigationCommand',
+	#category : 'Calypso-Browser-NavigationHistory',
+	#package : 'Calypso-Browser',
+	#tag : 'NavigationHistory'
+}
+
+{ #category : 'execution' }
+ClyNavigateBrowserBackCommand >> executeRefactoring [
+	self browser navigateBack
+]
+
+{ #category : 'accessing' }
+ClyNavigateBrowserBackCommand >> iconName [
+	^#back
+]
+
+{ #category : 'accessing' }
+ClyNavigateBrowserBackCommand >> name [
+	^'go backward'
+]

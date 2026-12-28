@@ -1,0 +1,44 @@
+"
+I am a base class for the commands which switch the full browser meta level.
+Full browser can show instance side or class side of selected classes.
+
+My subclasses define target meta level in following method: 
+
+- metaLevelScope
+It should return ClyInstanceSideScope or ClyClassSideScope.
+
+My subclasses are declared in the browser toolbar, where they are shown as radio buttons.
+
+"
+Class {
+	#name : 'ClySwitchClassMetaLevelCommand',
+	#superclass : 'ClySwitchBrowserModeCommand',
+	#category : 'Calypso-SystemTools-FullBrowser-Commands-MetaLevel',
+	#package : 'Calypso-SystemTools-FullBrowser',
+	#tag : 'Commands-MetaLevel'
+}
+
+{ #category : 'testing' }
+ClySwitchClassMetaLevelCommand class >> isAbstract [
+	^self = ClySwitchClassMetaLevelCommand
+]
+
+{ #category : 'execution' }
+ClySwitchClassMetaLevelCommand >> executeRefactoring [
+	self browser switchToMetaLevelScope: self metaLevelScope
+]
+
+{ #category : 'testing' }
+ClySwitchClassMetaLevelCommand >> isAppliedToBrowser [
+	^self browser metaLevelScope = self metaLevelScope
+]
+
+{ #category : 'execution' }
+ClySwitchClassMetaLevelCommand >> metaLevelScope [
+	self subclassResponsibility
+]
+
+{ #category : 'accessing' }
+ClySwitchClassMetaLevelCommand >> name [
+	^self metaLevelScope defaultName capitalized
+]

@@ -1,0 +1,180 @@
+"
+ScaledDecimal implement a special kind of Fraction that prints in decimal notation.
+It uses a limited number of digits (scale) after the decimal separation dot and round the result.
+Note that a ScaledDecimal does not printOn: exactly, however it will storeOn: exactly because the full precision fraction is kept in memory.
+
+This is mostly usefull with denominators being powers of 10.
+"
+Class {
+	#name : 'ScaledDecimal',
+	#superclass : 'Fraction',
+	#instVars : [
+		'scale'
+	],
+	#category : 'Kernel-Numbers',
+	#package : 'Kernel',
+	#tag : 'Numbers'
+}
+
+{ #category : 'instance creation' }
+ScaledDecimal class >> newFromNumber: aNumber scale: anInteger [
+	| aFraction |
+	aFraction := aNumber asFraction.
+	^aFraction isFraction
+		ifTrue: [self new setNumerator: aFraction numerator denominator: aFraction denominator scale: anInteger]
+		ifFalse: [self new setNumerator: aFraction denominator: 1 scale: anInteger]
+]
+
+{ #category : 'arithmetic' }
+ScaledDecimal >> * aNumber [
+
+	aNumber class = self class ifTrue: [
+		^ self asFraction * aNumber asFraction asScaledDecimal:
+			  scale + aNumber scale ].
+	^ self coerce: self asFraction * aNumber
+]
+
+{ #category : 'arithmetic' }
+ScaledDecimal >> + aNumber [
+	aNumber class = self class ifTrue: [^self asFraction + aNumber asFraction asScaledDecimal: (scale max: aNumber scale)].
+	^self coerce: self asFraction + aNumber
+]
+
+{ #category : 'arithmetic' }
+ScaledDecimal >> - aNumber [
+	aNumber class = self class ifTrue: [^self asFraction - aNumber asFraction asScaledDecimal: (scale max: aNumber scale)].
+	^self coerce: self asFraction - aNumber
+]
+
+{ #category : 'arithmetic' }
+ScaledDecimal >> / aNumber [
+	aNumber class = self class ifTrue: [^self asFraction / aNumber asFraction asScaledDecimal: (scale max: aNumber scale)].
+	^self coerce: self asFraction / aNumber
+]
+
+{ #category : 'comparing' }
+ScaledDecimal >> < aNumber [
+	aNumber class = self class ifTrue: [^self asFraction < aNumber asFraction].
+	^self asFraction < aNumber
+]
+
+{ #category : 'comparing' }
+ScaledDecimal >> <= aNumber [
+	aNumber class = self class ifTrue: [^self asFraction <= aNumber asFraction].
+	^self asFraction <= aNumber
+]
+
+{ #category : 'comparing' }
+ScaledDecimal >> = aNumber [
+	aNumber class = self class ifTrue: [^self asFraction = aNumber asFraction].
+	^self asFraction = aNumber
+]
+
+{ #category : 'comparing' }
+ScaledDecimal >> > aNumber [
+	aNumber class = self class ifTrue: [^self asFraction > aNumber asFraction].
+	^self asFraction > aNumber
+]
+
+{ #category : 'comparing' }
+ScaledDecimal >> >= aNumber [
+	aNumber class = self class ifTrue: [^self asFraction >= aNumber asFraction].
+	^self asFraction >= aNumber
+]
+
+{ #category : 'converting' }
+ScaledDecimal >> adaptToFraction: rcvr andSend: selector [
+	"If I am involved in arithmetic with a Fraction, convert it to a ScaledDecimal."
+
+	^(rcvr asScaledDecimal: 0) perform: selector with: self
+]
+
+{ #category : 'converting' }
+ScaledDecimal >> adaptToInteger: rcvr andSend: selector [
+	"If I am involved in arithmetic with an Integer, convert it to a ScaledDecimal."
+
+	^(rcvr asScaledDecimal: 0) perform: selector with: self
+]
+
+{ #category : 'converting' }
+ScaledDecimal >> asFraction [
+	"Convert the receiver to a Fraction.
+	Avoid using numerator / denominator to save a useless and costly gcd: computation"
+
+	^denominator = 1
+		ifTrue: [numerator]
+		ifFalse: [Fraction numerator: numerator denominator: denominator]
+]
+
+{ #category : 'private' }
+ScaledDecimal >> coerce: aNumber [
+	"Note: this quick hack could be replaced by double dispatching"
+
+	aNumber class = self class ifTrue: [^self class newFromNumber: aNumber scale: (scale max: aNumber scale)].
+	(aNumber isFraction or: [aNumber isInteger]) ifTrue: [^self class newFromNumber: aNumber scale: scale].
+	^aNumber
+]
+
+{ #category : 'testing' }
+ScaledDecimal >> isFraction [
+	"Though kind of Fraction, pretend we are not a Fraction to let coercion works correctly"
+
+	^false
+]
+
+{ #category : 'testing' }
+ScaledDecimal >> isLiteral [
+	"Answer if this number could be a well behaved literal.
+	Well, it would only if evaluating back to self.
+	This is not the case of all ScaledDecimals.
+	Some have an infinite precision and would need an infinite number of digits to print literally.
+	Try for example (3.00s2 reciprocal)."
+
+	^denominator = 1 "first test trivial case before engaging arithmetic"
+		or: ["Exactly we should test:
+				(numerator * (10 raisedTo; scale)) \\ denominator = 0.
+				But since we can assume fraction is reduced already this will be simply:"
+			(10 raisedTo: scale) \\ denominator = 0]
+]
+
+{ #category : 'self evaluating' }
+ScaledDecimal >> isSelfEvaluating [
+    "Not all scaled decimal are self evaluating, because they print rounded digits."
+    ^self isLiteral
+]
+
+{ #category : 'comparing' }
+ScaledDecimal >> literalEqual: other [
+	"Testing equality is not enough.
+	It is also necessary to test number of decimal places (scale).
+	Otherwise we cannot compile both literals 0.5s1 and 0.50s2 in the same method"
+
+	^(super literalEqual: other) and: [self scale = other scale]
+]
+
+{ #category : 'arithmetic' }
+ScaledDecimal >> negated [
+	^self class newFromNumber: super negated scale: scale
+]
+
+{ #category : 'mathematical functions' }
+ScaledDecimal >> raisedTo: aNumber [
+	^self coerce: (super raisedTo: aNumber)
+]
+
+{ #category : 'accessing' }
+ScaledDecimal >> scale [
+	^scale
+]
+
+{ #category : 'private' }
+ScaledDecimal >> setNumerator: n denominator: d scale: s [
+
+	self setNumerator: n denominator: d.
+	scale := s
+]
+
+{ #category : 'arithmetic' }
+ScaledDecimal >> squared [
+	^self class newFromNumber: super squared scale: scale
+]

@@ -1,0 +1,34 @@
+"
+Debug selected test method
+
+I install breakpoint to the start of method which opens debugger during following test run
+"
+Class {
+	#name : 'ClyDebugTestCommand',
+	#superclass : 'ClyRunTestsFromMethodsCommand',
+	#category : 'Calypso-SystemPlugins-SUnit-Browser-Commands',
+	#package : 'Calypso-SystemPlugins-SUnit-Browser',
+	#tag : 'Commands'
+}
+
+{ #category : 'accessing' }
+ClyDebugTestCommand >> iconName [
+	^ #smallDebug
+]
+
+{ #category : 'accessing' }
+ClyDebugTestCommand >> name [
+	^'Debug tests'
+]
+
+{ #category : 'execution' }
+ClyDebugTestCommand >> runTest: testSelector of: testClass [
+
+	| breakpoint |
+	breakpoint := DebugPointManager installNew: BreakDebugPoint on: (testClass lookupSelector: testSelector) ast.
+	[ super runTest: testSelector of: testClass ] ensure: [
+		[ breakpoint remove ]
+			on: NotFound
+			do: [ "If the test under debug has been recompiled, the breakpoint doesn't exist anymore"
+				self inform: 'The breakpoint already doesn''t exist anymore' ] ]
+]

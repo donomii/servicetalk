@@ -1,0 +1,40 @@
+"
+I am a base class for command which perform some action with method groups.
+ 
+Internal Representation and Key Implementation Points.
+
+    Instance Variables
+	methodGroups:		<Collection of<ClyMethodGroup>>
+"
+Class {
+	#name : 'ClyMethodGroupCommand',
+	#superclass : 'ClyCommand',
+	#instVars : [
+		'methodGroups'
+	],
+	#category : 'Calypso-SystemTools-FullBrowser-Commands-MethodGroups',
+	#package : 'Calypso-SystemTools-FullBrowser',
+	#tag : 'Commands-MethodGroups'
+}
+
+{ #category : 'testing' }
+ClyMethodGroupCommand >> canBeExecuted [
+
+	^ self context isMethodGroupSelected
+]
+
+{ #category : 'accessing' }
+ClyMethodGroupCommand >> methodGroups [
+	^ methodGroups
+]
+
+{ #category : 'accessing' }
+ClyMethodGroupCommand >> methodGroups: anObject [
+	methodGroups := anObject
+]
+
+{ #category : 'execution' }
+ClyMethodGroupCommand >> prepareFullExecution [
+
+	methodGroups := self context selectedMethodGroups
+]

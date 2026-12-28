@@ -1,0 +1,121 @@
+"
+This class is intended for unit tests of individual classes and their metaclasses.
+
+It provides methods to determine the coverage of the unit tests.
+
+Subclasses are expected to re-implement #classesToBeTested and #selectorsToBeIgnored.
+
+They should also implement to confirm that all methods have been tested.
+
+#testCoverage
+
+	super testCoverage.
+
+
+"
+Class {
+	#name : 'ClassTestCase',
+	#superclass : 'TestCase',
+	#category : 'SUnit-Core-Utilities',
+	#package : 'SUnit-Core',
+	#tag : 'Utilities'
+}
+
+{ #category : 'testing' }
+ClassTestCase class >> isAbstract [
+	"Override to true if a TestCase subclass is Abstract and should not have
+	TestCase instances built from it"
+
+	^self name = #ClassTestCase
+]
+
+{ #category : 'testing' }
+ClassTestCase class >> mustTestCoverage [
+
+	^ false
+]
+
+{ #category : 'coverage' }
+ClassTestCase >> classToBeTested [
+
+	| className |
+	
+	"By default look for the class we are testing having the same name as me but without the Test suffix"
+	
+	className := self class name asString copyFrom: 1 to: self class name size - 4.
+	^ self class environment at: className asString asSymbol
+]
+
+{ #category : 'utilities' }
+ClassTestCase >> differentMethodsWithSameSelectorBetween: firstClass and: secondClass [
+
+	| repeatedSelectors differentMethodsWithSameSelector |
+	repeatedSelectors := firstClass localSelectors intersection: secondClass localSelectors.
+
+	differentMethodsWithSameSelector := repeatedSelectors select: [ :selector | | m1 m2|
+										 m1 := firstClass>>selector.
+										 m2 := secondClass>>selector.
+										 m1 sourceCode ~= m2 sourceCode].
+
+	^ differentMethodsWithSameSelector
+]
+
+{ #category : 'coverage' }
+ClassTestCase >> selectorsNotTested [
+
+	^ self selectorsToBeTested difference: self selectorsTested
+]
+
+{ #category : 'coverage' }
+ClassTestCase >> selectorsTested [
+
+	| literals |
+	literals := Set new.
+	self class selectorsAndMethodsDo: [ :s :m |
+		(s beginsWith: 'test') ifTrue: [ literals addAll: m messages ] ].
+	^ literals asArray sort
+]
+
+{ #category : 'coverage' }
+ClassTestCase >> selectorsToBeIgnored [
+
+	^ #(  )
+]
+
+{ #category : 'coverage' }
+ClassTestCase >> selectorsToBeTested [
+
+	^ ({
+		   self classToBeTested.
+		   self classToBeTested class } flatCollect: [ :c | c selectors ])
+		  difference: self selectorsToBeIgnored
+]
+
+{ #category : 'private' }
+ClassTestCase >> targetClass [
+
+	^ self classToBeTested
+]
+
+{ #category : 'tests' }
+ClassTestCase >> testCoverage [
+
+	| untested |
+	self class mustTestCoverage ifTrue: [
+		untested := self selectorsNotTested.
+		self
+			assert: untested isEmpty
+			description: untested size asString , ' selectors are not covered' ]
+]
+
+{ #category : 'tests' }
+ClassTestCase >> testNew [
+
+	self targetClass new
+]
+
+{ #category : 'tests' }
+ClassTestCase >> testUnCategorizedMethods [
+
+	self assertEmpty: self targetClass uncategorizedSelectors
+]

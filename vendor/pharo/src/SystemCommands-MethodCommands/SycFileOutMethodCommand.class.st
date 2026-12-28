@@ -1,0 +1,37 @@
+"
+Requests to save a textual version of the selected class to a new file in chunk format and .st extension. Instance and class side methods are both saved
+"
+Class {
+	#name : 'SycFileOutMethodCommand',
+	#superclass : 'SycMethodCommand',
+	#category : 'SystemCommands-MethodCommands',
+	#package : 'SystemCommands-MethodCommands'
+}
+
+{ #category : 'accessing' }
+SycFileOutMethodCommand >> defaultFileName [
+	| method |
+	^ self methods size = 1
+		ifTrue: [
+			method := self methods first.
+			method methodClass name asString , '-' , method selector ]
+		ifFalse: [ 'methodsfileout' ]
+]
+
+{ #category : 'executing' }
+SycFileOutMethodCommand >> execute [
+
+	^ Fileouter fileoutNamed: self defaultFileName configureWith: [ :fileouter | self methods do: [ :method | fileouter addMethod: method ] ]
+]
+
+{ #category : 'accessing' }
+SycFileOutMethodCommand >> iconName [
+
+	^ #save
+]
+
+{ #category : 'accessing' }
+SycFileOutMethodCommand >> name [
+
+	^ 'File out'
+]
