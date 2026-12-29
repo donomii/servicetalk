@@ -6,10 +6,11 @@ projects, parser generators, HTTP frameworks, or JSON packages. The existing
 Smalltalk service programs remain the application; Rust will implement the
 language, object model, and runtime facilities they need.
 
-**Current stage: execution, collections, typed errors, JSON, and outbound HTTP.**
+**Current stage: execution, core collections, JSON, HTTP client, and local request dispatch.**
 It runs the original counter/inventory locally and the original remote proxy,
-facade and selected order methods against Pharo peers. Inbound HTTP services,
-the service scheduler, full order APIs, and persistence are still pending. The Pharo commands
+facade and in-memory order methods against Pharo peers. The unchanged request
+router and dispatcher also execute with a synchronous test boundary. Inbound
+socket services, the service scheduler, and persistence are still pending. The Pharo commands
 remain the runnable cluster implementation during migration. Pharo is a
 development comparison oracle, not linked to or invoked by the Rust binary.
 Its vendored history and notices remain intact.
@@ -112,9 +113,9 @@ cleanup ordering:
 
 It returns the validation message, `Offline`, and trace `IOC`: the inner handler
 and outer handler run before cleanup. The original `STService invoke:arguments:`
-also runs in compatibility tests, with only response serialization overridden by
-a test subclass; its success/validation/remote/storage branches select
-200/422/502/503. This is local dispatch coverage, not an HTTP server.
+also runs in compatibility tests; its success/validation/remote/storage branches
+select 200/422/502/503. The newer request suite uses the original response
+serialization too, as described below. This is local dispatch coverage.
 
 `run FILE...` installs/evaluates each traditional file-in in order in one runtime.
 `eval FILE` evaluates one script without file-in chunk decoding. The final result
@@ -224,13 +225,67 @@ DNS hostnames, TLS, proxies/authentication, redirects/retries, compression,
 connection reuse, arbitrary Zinc APIs and the HTTP server are unsupported.
 These are development transport limits and a documented subset, not a complete
 HTTP framework. Server admission/concurrency and journal I/O remain separate
-migration stages. `STOrders pendingOrders` also still needs array `select:`;
-successful placement/lookup/repeat/recover and retained pending intent are tested
-locally on Rust with a Pharo inventory peer.
+migration stages. Successful placement/lookup/repeat/recover and retained pending
+intent are tested locally on Rust with a Pharo inventory peer. Array filtering
+now also enables the unchanged pending-order listing in local compatibility tests.
 
 Behavioral references are the public [HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110.html)
 and [HTTP/1.1 framing](https://www.rfc-editor.org/rfc/rfc9112.html) specifications.
 The implementation and fixtures are original; no specification code was copied.
+
+## Request routing and dispatch
+
+The unchanged `STService handleRequest:`, `capabilities`, `dispatch:`,
+`invoke:arguments:`, `json:status:` and `error:status:` now execute on Rust.
+Original embedded Smalltalk implements the required `ZnRequest`, `ZnMessage`,
+`ZnResponse`, `ZnEntity`, `ZnStatusLine` and `ZnUrl` compatibility protocols.
+Those names identify the API subset used by the service; no Zinc implementation
+was copied or installed. `Array detect:ifNone:` and `select:` are also original
+Smalltalk methods, enabling export lookup and sorted, defensive pending-order
+listing. Predicates run once per visited element; detect stops at the first match
+and evaluates its fallback only when absent. Selected arrays are new and mutable,
+while their elements retain identity.
+
+Run the focused comparison with the reference Pharo runtime installed:
+
+```sh
+python3 tests/rust_dispatch.py
+```
+
+The test-only `STDispatchService` overrides **only `enqueue:arguments:`**, calling
+the inherited invocation directly instead of starting a mailbox. It does not
+override request routing, export/arity checks, error handling or serialization.
+The independent Pharo process loads the same fixture with its own Zinc objects
+and standard collections; it never loads the new embedded core.
+All 78 scenarios also have explicit expected outcomes. They cover health and
+capabilities, method/path precedence, missing versus empty entities, malformed
+JSON and envelopes, unexported and wrong-arity messages, binary selectors,
+4096/4097-character boundaries including Unicode, typed service failures,
+serialization failure status, recovery after rejected calls, routed inventory
+deduplication, and pending-order filtering/copies. Error text from native
+serialization faults is not claimed identical; its 422 status is compared.
+Each Rust process runs with an empty environment and unusable executable PATH.
+
+`ZnRequest method:url:`, `get:` and `post:` accept a `ZnUrl` or an origin-form
+string such as `/messages` or `/health?probe=1`. The original native
+`http::request_path` bounds targets at 8192 ASCII bytes, removes the first slash
+and query, and decodes percent-encoded UTF-8 once. Repeated/trailing slashes and
+literal plus signs retain their meaning. Absolute URLs, fragments, raw non-ASCII,
+controls, invalid escapes/UTF-8, and decoded dot segments are rejected explicitly;
+full URL normalization and the broader Zinc URL/header API remain unsupported.
+These objects are an embedding boundary, not a wire HTTP request parser.
+The existing service body check remains **4096 Smalltalk characters**, including
+Unicode; the transport's separate byte limits must not silently replace it.
+
+This increment opens no inbound socket and starts no service worker. It does not
+test the original mailbox, admission cap, concurrent calls, listener lifecycle,
+headers/content types on the wire, or journals. Those remain required before a
+Rust-only cluster can be accepted. The Pharo launchers and both demos are unchanged.
+The public API references are the preserved upstream
+[`ZnRequest`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnRequest.class.st),
+[`ZnMessage`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnMessage.class.st),
+[`ZnResponse`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnResponse.class.st),
+and [`ZnUrl`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-Resource-Meta-Core/ZnUrl.class.st).
 
 The original execution layer compiles syntax trees to internal node/code indices
 and interprets actual Smalltalk messages. It supports declared instance fields,
@@ -252,7 +307,7 @@ Dynamic arrays allocate each time. Cascades evaluate their receiver once.
 
 The original [embedded core](src/core.st) implements associations (`->`, key/value
 access and equality), dictionary creation, lookup, replacement, presence/size,
-enumeration, shallow copying and equality, plus array `includes:`, `asArray`,
+enumeration, shallow copying and equality, plus array `includes:`, `detect:ifNone:`, `select:`, `asArray`,
 `sorted` and `sorted:`. These are ordinary Smalltalk methods parsed and executed
 by this runtime, embedded at build time with no separate installed library.
 The collection methods use native string/symbol relational comparison with
@@ -320,7 +375,8 @@ python3 tests/rust_parse.py
 python3 tests/rust_exec.py
 python3 tests/rust_json.py
 python3 tests/rust_http.py
-# Or run Rust unit tests and all five comparison suites: make test-rust
+python3 tests/rust_dispatch.py
+# Or run Rust unit tests and all six comparison suites: make test-rust
 ```
 
 The lexical test finds every `.st` file under `src`, `smalltalk-rs/src`, `scripts`, `examples`, and `tests/fixtures`, scans
@@ -352,7 +408,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (17 files, 5,593 spans and 174 declarations total).
+the lexical/parser comparisons (18 files, 6,057 spans and 210 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -372,7 +428,12 @@ Rust, downstream failures, duplicate IDs and unavailable peers. Five read/error
 cases also compare an independent Pharo client. Every Rust client process runs
 with an empty environment and unusable PATH. Both existing Pharo demos pass too;
 neither demo is claimed as a Rust server acceptance test.
-There are 73 Rust tests in total. Pharo remains comparison tooling/peer only.
+Eight request/core Rust tests check URI boundaries, request/response relationships,
+original routing and JSON responses, export checks, status mapping, filter/search
+semantics and pending-order defensive copies. The separate dispatcher suite
+compares 78 scenarios with explicit expectations and independent Pharo objects;
+it replaces only the mailbox handoff and opens no listener.
+There are 81 Rust tests in total. Pharo remains comparison tooling/peer only.
 
 The oracle calls the existing Pharo
 [`OCScanner scanTokens:` API](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/AST-Core/OCScanner.class.st); no scanner

@@ -1,4 +1,5 @@
-//! Original bounded HTTP/1.x JSON POST client over std::net. Behavioral references:
+//! Original bounded HTTP/1.x JSON POST client and origin-form path decoder.
+//! Socket I/O uses std::net. Behavioral references:
 //! RFC 9110 / RFC 9112. No third-party implementation is embedded or invoked.
 
 use std::fmt;
@@ -8,6 +9,49 @@ use std::time::{Duration, Instant};
 
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
+
+/// Decoded path used by the Smalltalk request object, without its leading slash
+/// or query. This is an origin-form subset, not a general URL parser. Dot
+/// segments are rejected explicitly until URL normalization is implemented.
+pub fn request_path(target: &str) -> Result<String, Error> {
+    if target.len() > 8192
+        || !target.starts_with('/')
+        || target.contains('#')
+        || target.bytes().any(|byte| !(33..=126).contains(&byte))
+    {
+        return Err(error("Expected bounded ASCII origin-form request target"));
+    }
+    let (path, _) = target.split_once('?').unwrap_or((target, ""));
+    let bytes = &path.as_bytes()[1..];
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'%' {
+            let digits = bytes
+                .get(index + 1..index + 3)
+                .ok_or_else(|| error("Incomplete request path escape"))?;
+            let high = (digits[0] as char)
+                .to_digit(16)
+                .ok_or_else(|| error("Invalid request path escape"))?;
+            let low = (digits[1] as char)
+                .to_digit(16)
+                .ok_or_else(|| error("Invalid request path escape"))?;
+            decoded.push((high * 16 + low) as u8);
+            index += 3;
+        } else {
+            decoded.push(byte);
+            index += 1;
+        }
+    }
+    let path = String::from_utf8(decoded).map_err(|_| error("Request path is not UTF-8"))?;
+    if path.chars().any(char::is_control) || path.split('/').any(|p| p == "." || p == "..") {
+        return Err(error(
+            "Request path controls and dot segments are unsupported",
+        ));
+    }
+    Ok(path)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(pub String);
