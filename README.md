@@ -5,8 +5,8 @@
 Development is now migrating incrementally to [smalltalk-rs](smalltalk-rs/README.md),
 an original Smalltalk runtime in Rust using only its standard libraries. Its
 tokenizer, parser, and first execution layer have Pharo compatibility checks. It
-runs the unchanged in-memory counter/facade and inventory/orders HTTP clusters.
-Journal persistence still uses Pharo during migration.
+runs the unchanged counter/facade and inventory/orders HTTP clusters, including
+compatible journal persistence and recovery.
 Typed error handlers also execute the service's original error-status selection locally.
 Original JSON parsing/encoding supports its existing data calls; try the
 [local JSON example](smalltalk-rs/README.md#wire-json).
@@ -28,11 +28,13 @@ cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
 ST_BACKEND=rust ./scripts/demo
 ST_BACKEND=rust ./scripts/demo --shop
 ST_BACKEND=rust ./scripts/cluster examples/shop.json
+ST_BACKEND=rust ./scripts/cluster examples/shop-persistent.json
 ```
 
 The binary also [runs the existing Smalltalk scripts directly](smalltalk-rs/README.md#inbound-http-and-rust-clusters)
-without a Python launcher. `data_dir` configurations are rejected for Rust until
-journal compatibility is implemented; use the default Pharo backend for those.
+without a Python launcher, including persistent inventory/orders services.
+Rust and Pharo can replay each other's version-1 journals; stop the current owner
+before switching backends. See [persistence coverage and limits](smalltalk-rs/README.md#journal-persistence-and-recovery).
 
 A small proof of concept for microservice talk: ordinary Smalltalk messages cross
 process boundaries over HTTP. A counter is an object in one Pharo VM. A façade

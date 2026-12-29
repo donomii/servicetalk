@@ -1,4 +1,4 @@
-"""Verify shop recovery and single-writer ownership with real Pharo VMs."""
+"""Verify shop recovery and single-writer ownership on the selected backend."""
 import concurrent.futures
 import json
 import os
@@ -332,9 +332,8 @@ rejected := orders recover: 'z-rejected'.
 (confirmed at: 'status') = 'confirmed' ifFalse: [ self error: 'Expected confirmed' ].
 (rejected at: 'reason') = 'outOfStock' ifFalse: [ self error: 'Expected outOfStock' ].
 orders pendingOrders isEmpty ifFalse: [ self error: 'Recovery incomplete' ].
-Smalltalk exitSuccess.
 """)
-        result = subprocess.run([str(ROOT / 'scripts/pharo'), 'st', '--no-source',
+        result = subprocess.run([str(ROOT / 'scripts/run-st'),
                                  str(ROOT / 'src/ServiceTalk.st'), str(script)],
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

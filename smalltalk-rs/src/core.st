@@ -83,6 +83,9 @@ environment
 !Stdio class methodsFor: 'host'!
 stdout
     ^ STHost stdout
+!
+stderr
+    ^ STHost stderr
 ! !
 !String methodsFor: 'host conversion'!
 asInteger
@@ -90,6 +93,56 @@ asInteger
 !
 asFileReference
     ^ STHost fileReference: self
+! !
+
+Object subclass: #File
+    instanceVariableNames: 'reference'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #STBinaryFileStream
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #OrderedCollection
+    instanceVariableNames: 'items'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
+!File class methodsFor: 'creation'!
+named: name
+    ^ self new reference: name asFileReference
+! !
+!File methodsFor: 'streams'!
+reference: aReference
+    reference := aReference
+!
+writeStreamDo: block
+    | stream |
+    stream := reference binaryWriteStream.
+    ^ [ block value: stream ] ensure: [ stream close ]
+! !
+!OrderedCollection methodsFor: 'initialization'!
+initialize
+    super initialize.
+    items := #()
+! !
+!OrderedCollection methodsFor: 'accessing'!
+add: value
+    | grown |
+    grown := Array new: items size + 1.
+    items withIndexDo: [ :each :index | grown at: index put: each ].
+    grown at: grown size put: value.
+    items := grown.
+    ^ value
+!
+size
+    ^ items size
+!
+asArray
+    ^ items copy
+!
+do: block
+    items do: block
 ! !
 !Delay class methodsFor: 'creation'!
 forMilliseconds: amount

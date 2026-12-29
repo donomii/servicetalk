@@ -27,12 +27,15 @@ test-rust:
 	python3 tests/rust_http.py
 	python3 tests/rust_dispatch.py
 	python3 tests/rust_processes.py
+	python3 tests/rust_files.py
 
 test-rust-server:
 	$(CARGO) build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
 	python3 tests/rust_server.py
+	python3 tests/rust_persistence.py
 	ST_BACKEND=rust python3 tests/integration.py
 	ST_BACKEND=rust python3 tests/cluster.py
 	ST_BACKEND=rust python3 tests/inventory.py
 	ST_BACKEND=rust python3 tests/orders.py
+	ST_BACKEND=rust python3 tests/persistence.py
 	ST_BACKEND=rust python3 tests/admission.py

@@ -40,6 +40,7 @@ impl Runtime {
                         Ok(dictionary)
                     }),
                     "stdout" => answer!(0, { Ok(self.allocate(Object::Stdout)) }),
+                    "stderr" => answer!(0, { Ok(self.allocate(Object::Stderr)) }),
                     "integer:" => answer!(1, {
                         let text = self.string(&arguments[0])?;
                         let integer = text
@@ -48,11 +49,11 @@ impl Runtime {
                         Ok(Value::Integer(integer))
                     }),
                     "fileReference:" => answer!(1, {
-                        Ok(
-                            self.allocate(Object::FileReference(std::path::PathBuf::from(
-                                self.string(&arguments[0])?,
-                            ))),
-                        )
+                        Ok(self.allocate(Object::FileReference(
+                            std::env::current_dir()
+                                .map_err(|e| failure(e.to_string()))?
+                                .join(self.string(&arguments[0])?),
+                        )))
                     }),
                     "sleepMilliseconds:" => answer!(1, {
                         let millis = Self::integer(&arguments[0])?;
@@ -72,28 +73,36 @@ impl Runtime {
             return None;
         };
         match &self.heap.objects[*id] {
-            Object::Stdout => match selector {
-                "nextPutAll:" => answer!(1, {
-                    let text = self.string(&arguments[0])?;
-                    std::io::stdout()
-                        .write_all(text.as_bytes())
+            Object::Stdout | Object::Stderr => {
+                let stderr = matches!(self.heap.objects[*id], Object::Stderr);
+                let bytes = match selector {
+                    "nextPutAll:" if arguments.len() == 1 => {
+                        Some(self.string(&arguments[0]).map(String::into_bytes))
+                    }
+                    "lf" if arguments.is_empty() => Some(Ok(vec![b'\n'])),
+                    "flush" if arguments.is_empty() => Some(Ok(vec![])),
+                    _ => None,
+                };
+                if let Some(bytes) = bytes {
+                    return Some((|| -> Answer {
+                        let bytes = bytes?;
+                        self.without_heap(|| -> std::io::Result<()> {
+                            let mut output: Box<dyn Write> = if stderr {
+                                Box::new(std::io::stderr())
+                            } else {
+                                Box::new(std::io::stdout())
+                            };
+                            output.write_all(&bytes)?;
+                            if selector == "flush" {
+                                output.flush()?;
+                            }
+                            Ok(())
+                        })?
                         .map_err(|e| failure(e.to_string()))?;
-                    Ok(receiver.clone())
-                }),
-                "lf" => answer!(0, {
-                    std::io::stdout()
-                        .write_all(b"\n")
-                        .map_err(|e| failure(e.to_string()))?;
-                    Ok(receiver.clone())
-                }),
-                "flush" => answer!(0, {
-                    std::io::stdout()
-                        .flush()
-                        .map_err(|e| failure(e.to_string()))?;
-                    Ok(receiver.clone())
-                }),
-                _ => {}
-            },
+                        Ok(receiver.clone())
+                    })());
+                }
+            }
             Object::FileReference(path) if selector == "exists" => {
                 let path = path.clone();
                 answer!(0, {
