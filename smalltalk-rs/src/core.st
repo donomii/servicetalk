@@ -17,8 +17,24 @@ Object subclass: #ZnEntity
     instanceVariableNames: 'contents'
     classVariableNames: ''
     package: 'Smalltalk-RS-Core'!
-Object subclass: #ZnResponse
-    instanceVariableNames: 'code contents'
+Object subclass: #ZnMessage
+    instanceVariableNames: 'entity'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+ZnMessage subclass: #ZnResponse
+    instanceVariableNames: 'statusLine'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+ZnMessage subclass: #ZnRequest
+    instanceVariableNames: 'method uri'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #ZnStatusLine
+    instanceVariableNames: 'code'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #ZnUrl
+    instanceVariableNames: 'path'
     classVariableNames: ''
     package: 'Smalltalk-RS-Core'!
 
@@ -74,18 +90,101 @@ contents
 !ZnResponse class methodsFor: 'creation'!
 code: status contents: text
     ^ self new code: status contents: text
+!
+ok: anEntity
+    ^ self new
+        statusLine: (ZnStatusLine code: 200);
+        entity: anEntity;
+        yourself
 ! !
 
 !ZnResponse methodsFor: 'accessing'!
 code: status contents: text
-    code := status.
-    contents := text
+    self statusLine: (ZnStatusLine code: status).
+    self entity: (ZnEntity json: text)
+!
+statusLine: line
+    statusLine := line
+!
+statusLine
+    ^ statusLine
+!
+code
+    ^ statusLine code
+! !
+
+!ZnMessage methodsFor: 'accessing'!
+entity: anEntity
+    entity := anEntity
+!
+entity
+    ^ entity
+!
+hasEntity
+    ^ entity notNil
+!
+contents
+    ^ entity ifNotNil: [ entity contents ]
+! !
+
+!ZnStatusLine class methodsFor: 'creation'!
+code: status
+    ^ self new code: status
+! !
+
+!ZnStatusLine methodsFor: 'accessing'!
+code: status
+    code := status
 !
 code
     ^ code
+! !
+
+!ZnUrl class methodsFor: 'creation'!
+fromString: target
+    "Only bounded HTTP origin-form targets are supported."
+    ^ self new path: (STHttpTransport requestPath: target)
+! !
+
+!ZnUrl methodsFor: 'accessing'!
+path: text
+    path := text
 !
-contents
-    ^ contents
+path
+    ^ path
+!
+asZnUrl
+    ^ self
+! !
+
+!String methodsFor: 'http conversion'!
+asZnUrl
+    ^ ZnUrl fromString: self
+! !
+
+!ZnRequest class methodsFor: 'creation'!
+method: verb url: target
+    ^ self new method: verb; uri: target asZnUrl; yourself
+!
+get: target
+    ^ self method: #GET url: target
+!
+post: target
+    ^ self method: #POST url: target
+! !
+
+!ZnRequest methodsFor: 'accessing'!
+method: verb
+    method := verb
+!
+method
+    ^ method
+!
+uri: address
+    uri := address
+!
+uri
+    ^ uri
 ! !
 
 Object subclass: #Exception
@@ -243,6 +342,21 @@ asArray
 includes: item
     self do: [ :each | item = each ifTrue: [ ^ true ] ].
     ^ false
+!
+detect: predicate ifNone: absent
+    self do: [ :each | (predicate value: each) ifTrue: [ ^ each ] ].
+    ^ absent value
+!
+select: predicate
+    | selected count result |
+    selected := Array new: self size.
+    count := 0.
+    self do: [ :each | (predicate value: each) ifTrue: [
+        count := count + 1.
+        selected at: count put: each ] ].
+    result := Array new: count.
+    1 to: count do: [ :index | result at: index put: (selected at: index) ].
+    ^ result
 !
 sorted
     ^ self sorted: [ :left :right | left <= right ]

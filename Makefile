@@ -25,3 +25,4 @@ test-rust:
 	python3 tests/rust_exec.py
 	python3 tests/rust_json.py
 	python3 tests/rust_http.py
+	python3 tests/rust_dispatch.py

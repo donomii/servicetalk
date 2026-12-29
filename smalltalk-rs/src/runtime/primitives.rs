@@ -372,6 +372,14 @@ impl Runtime {
         }
 
         if let Value::Class(class) = receiver {
+            if self.globals.get("STHttpTransport") == Some(&class) && selector == "requestPath:" {
+                answer!({
+                    arity(arguments, 1)?;
+                    let path = crate::http::request_path(&self.string(&arguments[0])?)
+                        .map_err(|e| failure(e.to_string()))?;
+                    Ok(self.allocate(Object::String(path)))
+                });
+            }
             if self.globals.get("STHttpTransport") == Some(&class)
                 && selector == "post:body:timeout:"
             {
