@@ -34,6 +34,8 @@ run; split the milestones below into smaller changes as needed.
    same-ID order recovery tested on both backends. Milestone complete.
 7. **Inspection and diagnostics.** Service identity, dependency readiness, request
    correlation, and useful logs make a cross-service request understandable.
+   Read-only `/status` now exposes configured identity, mailbox usage and bounded
+   direct-dependency health on both runtimes; request correlation/logging remains.
 8. **Complete runnable example.** Document and automate the acceptance scenario
    below, including clean startup, shutdown, restart, and failure recovery.
 
@@ -158,3 +160,16 @@ of production readiness or unlimited future feature work.
   upstream history pass. No new Rust primitives, crates, references, protocol
   fields or journal formats.
   Next: service/dependency inspection and correlated request diagnostics.
+
+- **2026-12-30:** Added read-only GET /status in shared Smalltalk, reporting
+  configured name/role/URL, bounded mailbox usage and a one-second direct-peer
+  /health probe. Local /health remains unchanged during peer outages; inspection
+  bypasses admission and accepts no redirects/retries. Both launchers propagate
+  configured names, including a copied Rust binary without runtime source files
+  or PATH. Three new wire cases on both runtimes and six dispatcher comparisons
+  cover read-only behavior, all roles, methods, outages/recovery and probe policy;
+  existing saturation/configuration tests also inspect real services. Validation:
+  126 Rust tests, nine compatibility suites, all 57 wire cases on each backend,
+  21 focused/mixed cases, both demos on each backend and preserved history pass.
+  No new runtime primitive, dependency, external reference or persisted format.
+  Next: request correlation/useful logs and final documented acceptance.

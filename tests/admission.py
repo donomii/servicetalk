@@ -89,6 +89,10 @@ class AdmissionTests(unittest.TestCase):
                 # Server inspection and invalid envelopes never join the mailbox.
                 self.assertEqual(request(self.inventory, '/health', 'GET')[0], 200)
                 self.assertEqual(request(self.inventory, '/capabilities', 'GET')[0], 200)
+                status_code, status = request(self.inventory, '/status', 'GET')
+                self.assertEqual(status_code, 200)
+                self.assertTrue(status['ready'])
+                self.assertEqual(status['mailbox'], dict(outstanding=32, capacity=32, queueWaitMilliseconds=10000))
                 self.assertEqual(send(self.inventory, 'reserve:quantity:withId:', 'pen')[0], 400)
                 self.assertEqual(send(self.inventory, 'initialize')[0], 404)
                 # A downstream busy response is an unknown order outcome, not rejection.

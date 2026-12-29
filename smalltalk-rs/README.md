@@ -259,7 +259,7 @@ the inherited invocation directly instead of starting a mailbox. It does not
 override request routing, export/arity checks, error handling or serialization.
 The independent Pharo process loads the same fixture with its own Zinc objects
 and standard collections; it never loads the new embedded core.
-All 78 scenarios also have explicit expected outcomes. They cover health and
+All 84 scenarios also have explicit expected outcomes. They cover health, service status and
 capabilities, method/path precedence, missing versus empty entities, malformed
 JSON and envelopes, unexported and wrong-arity messages, binary selectors,
 4096/4097-character boundaries including Unicode, typed service failures,
@@ -433,7 +433,8 @@ The target runs seven focused server cases, three direct persistence cases
 and eight native cluster cases (three optional Pharo comparison cases are
 skipped by default), plus all 50 original
 integration/configuration/inventory/orders/persistence/admission tests and four
-queue-deadline cases on Rust. All 54 wire cases pass on the default Pharo backend.
+queue-deadline cases plus three inspection cases on Rust. All 57 wire cases pass
+on the default Pharo backend.
 SIGINT/SIGTERM use normal OS process termination; the existing supervisor cleans
 up its child processes. The native supervision section documents the Linux x86-64 supervisor and
 signal adapter. TLS, keep-alive/pipelining, Expect/100-continue, compression,
@@ -524,6 +525,28 @@ json_parse, json_stringify, process_failures}`.
 Values and arena handles must be used only with the runtime that produced them.
 No code path calls another interpreter or embeds hardcoded counter/shop behavior.
 
+
+## Service inspection
+
+Shared Smalltalk implements `GET /status` with identity, mailbox usage and an
+on-demand direct-dependency `/health` probe. See the [response and semantics](../README.md#inspect-a-service).
+Both launchers propagate configured names with ST_NAME; direct native `serve`
+uses the role by default. No Rust role-policy table or new runtime primitive
+was added: the existing GET/JSON, process and semaphore APIs execute the policy.
+Status always uses HTTP 200 with a boolean readiness result; wrong methods return
+405. A bounded one-second probe accepts only peer HTTP 200, with no redirects or
+retries, and closes the client on every path. It does not invoke the receiver,
+change journal state, walk dependencies recursively or change `/health` behavior.
+
+Three `tests/inspection.py` cases run unchanged against both backends and cover
+all roles, custom/default names, exact snapshots, method errors, no state changes,
+offline/recovered peers, 200/204/302/500 and a slow peer. Existing saturation tests
+also inspect a full mailbox; launcher tests verify configured identities. The
+copied-binary lifecycle test observes status with no usable PATH or source files.
+Six new dispatcher comparisons bring that suite to 84 explicit/Pharo outcomes.
+Direct peer liveness does not imply available mailbox capacity or successful
+business/storage operations. Connection limits and scheduler latency apply.
+Correlation and useful request logs remain the next acceptance increment.
 
 ## Journal persistence and recovery
 
@@ -679,7 +702,8 @@ The supervisor uses the Smalltalk configuration policy to validate/order all
 services, then reserves every configured loopback port before launching anything.
 It never kills an occupied port's owner. Each child executes this same binary's
 `serve` command in a separate process group, with explicit role/port/peer/state
-inputs; inherited ST_DATA_DIR/ST_PEER are cleared first. Configuration-relative
+inputs; ST_NAME is set to the configured name and inherited ST_DATA_DIR/ST_PEER
+are cleared first. Configuration-relative
 persistent paths and the existing process-owned journal locks remain compatible.
 Smalltalk's `isHealthy:` method makes bounded GET /health requests through the
 original ZnClient subset; readiness requires HTTP 200. Each service has a
@@ -729,8 +753,9 @@ slots until drained, so repeated retries remain bounded. Running work completes
 without a queue execution deadline. Four `tests/queue_deadlines.py` HTTP cases on
 each backend cover saturation, tombstones, disconnected queued callers, receiver
 errors, completion before expiry, and same-ID order recovery. Capacity-only
-fixtures use a longer test policy to isolate admission from expiration. Inspection/
-correlation/diagnostics from the original roadmap remain planned Smalltalk work;
+fixtures use a longer test policy to isolate admission from expiration. Service
+and direct-dependency inspection are implemented above; request correlation and
+diagnostics from the original roadmap remain planned Smalltalk work;
 existing HTTP/JSON/journal, arena, numeric and durability limits still apply.
 
 Public ABI references: Linux [sigaction](https://man7.org/linux/man-pages/man2/sigaction.2.html),
@@ -786,7 +811,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (22 files, 7,991 spans and 284 declarations total).
+the lexical/parser comparisons (22 files, 8,261 spans and 287 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -809,12 +834,12 @@ neither demo is claimed as a Rust server acceptance test.
 Eight request/core Rust tests check URI boundaries, request/response relationships,
 original routing and JSON responses, export checks, status mapping, filter/search
 semantics and pending-order defensive copies. The separate dispatcher suite
-compares 78 scenarios with explicit expectations and independent Pharo objects;
+compares 84 scenarios with explicit expectations and independent Pharo objects;
 it replaces only the mailbox handoff and opens no listener.
 Seventeen process tests and twenty differential process/mailbox scenarios are
 described above. Ten HTTP server tests, seven file/core tests, six configuration/path tests,
 four native supervision tests and added GET/environment coverage bring the total
-to 126 Rust tests. The separate Rust server target runs 54 shared wire tests.
+to 126 Rust tests. The separate Rust server target runs 57 shared wire tests.
 `tests/rust_files.py` compares six file/collection results, four failures and
 final file bytes with independent Pharo; mixed persistence tests replay each
 backend's journals and check mutual exclusion in both directions.

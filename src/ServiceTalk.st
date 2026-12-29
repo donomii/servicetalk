@@ -16,7 +16,7 @@ ProtoObject subclass: #STRemoteObject
     package: 'ServiceTalk'!
 
 Object subclass: #STService
-    instanceVariableNames: 'receiver selectors server mailbox worker admission outstanding'
+    instanceVariableNames: 'receiver selectors server mailbox worker admission outstanding identity dependency'
     classVariableNames: ''
     package: 'ServiceTalk'!
 
@@ -92,9 +92,16 @@ on: anObject exports: exportedSelectors port: port
 !STService methodsFor: 'lifecycle'!
 receiver: anObject exports: exportedSelectors
     receiver := anObject.
-    selectors := exportedSelectors
+    selectors := exportedSelectors.
+    identity := Dictionary newFrom: { 'name' -> 'service'. 'role' -> 'custom'. 'url' -> nil }.
+    dependency := nil
+!
+identifyAs: name role: role dependency: peerUrl
+    identity at: 'name' put: name; at: 'role' put: role.
+    dependency := peerUrl
 !
 startOn: port
+    identity at: 'url' put: 'http://127.0.0.1:' , port asString.
     mailbox := SharedQueue new.
     admission := Semaphore forMutualExclusion.
     outstanding := 0.
@@ -121,6 +128,9 @@ handleRequest: request
     request uri path = 'capabilities' ifTrue: [
         request method = #GET ifFalse: [ ^ self error: 'Use GET' status: 405 ].
         ^ self json: self capabilities status: 200 ].
+    request uri path = 'status' ifTrue: [
+        request method = #GET ifFalse: [ ^ self error: 'Use GET' status: 405 ].
+        ^ self json: self status status: 200 ].
     request uri path = 'messages' ifFalse: [
         ^ self error: 'Unknown endpoint' status: 404 ].
     request method = #POST ifFalse: [ ^ self error: 'Use POST' status: 405 ].
@@ -205,6 +215,35 @@ json: object status: code
 !
 error: text status: code
     ^ self json: (Dictionary newFrom: { 'error' -> text }) status: code
+! !
+
+!STService methodsFor: 'inspection'!
+status
+    | peer count |
+    peer := self dependencyStatus.
+    count := admission isNil
+        ifTrue: [ 0 ]
+        ifFalse: [ admission critical: [ outstanding ] ].
+    ^ Dictionary newFrom: {
+        'service' -> identity copy.
+        'ready' -> (peer isNil or: [ peer at: 'ready' ]).
+        'dependency' -> peer.
+        'mailbox' -> (Dictionary newFrom: {
+            'outstanding' -> count. 'capacity' -> 32.
+            'queueWaitMilliseconds' -> self queueWaitMilliseconds }) }
+!
+dependencyStatus
+    | client healthy |
+    dependency ifNil: [ ^ nil ].
+    healthy := false.
+    [ [
+        client := ZnClient new.
+        client timeout: 1; numberOfRetries: 0; followRedirects: false;
+            url: dependency , '/health'; get.
+        healthy := client response code = 200
+    ] on: Error do: [ :error | healthy := false ] ]
+        ensure: [ client ifNotNil: [ client close ] ].
+    ^ Dictionary newFrom: { 'url' -> dependency. 'ready' -> healthy }
 ! !
 
 !STCounter methodsFor: 'initialization'!

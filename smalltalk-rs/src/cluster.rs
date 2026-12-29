@@ -191,6 +191,7 @@ fn launch_with(plan: Vec<Service>, hooks: LaunchHooks<'_>) -> Result<Children, S
         let mut command = Command::new(&executable);
         command
             .arg("serve")
+            .env("ST_NAME", &service.name)
             .env("ST_ROLE", &service.role)
             .env("ST_PORT", service.port.to_string())
             .env_remove("ST_DATA_DIR")

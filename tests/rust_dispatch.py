@@ -51,13 +51,20 @@ def main():
     counter('capabilities', [200, dict(messages=[dict(selector='value', arity=0),
                                                dict(selector='add:', arity=1)])],
             target='/capabilities', method='GET')
-    for target in ['/health', '/capabilities']:
+    counter('unstarted custom status', [200, dict(service=dict(name='service', role='custom', url=None),
+            ready=True, dependency=None, mailbox=dict(outstanding=0, capacity=32, queueWaitMilliseconds=1000))],
+            target='/status', method='GET')
+    for target in ['/health', '/capabilities', '/status']:
         for method in ['POST', 'PUT', 'DELETE', 'HEAD']:
             counter(f'{method} {target}', [405, dict(error='Use GET')], target=target, method=method)
     for target in ['/missing', '/', '/health/', '//health', '/a//b']:
         counter(f'unknown {target}', [404, dict(error='Unknown endpoint')], target=target, method='GET')
     for target in ['/health?x=1', '/%68ealth']:
         counter(f'path {target}', [200, dict(status='ok')], target=target, method='GET')
+    case('configured status metadata', '| service | service := STDispatchService new '
+         "receiver: STCounter new exports: #(value add:); identifyAs: 'store' role: 'counter' dependency: nil. "
+         + call(target='/status', method='GET'), [200, dict(service=dict(name='store', role='counter', url=None),
+              ready=True, dependency=None, mailbox=dict(outstanding=0, capacity=32, queueWaitMilliseconds=1000))])
     counter('method before body', [405, dict(error='Use POST')], body='{', method='GET')
     counter('missing entity', [400, dict(error='JSON body required')])
     for raw in ['', '{', '[1,]', '{"selector":}']:

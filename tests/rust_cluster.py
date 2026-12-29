@@ -47,7 +47,8 @@ class RustClusterTests(unittest.TestCase):
         log = self.path / f'cluster-{len(self.processes)}.log'
         with log.open('w') as output:
             process = subprocess.Popen([str(self.binary), 'cluster', str(self.config)],
-                cwd=self.path, env={'PATH': '/nonexistent', 'ST_DATA_DIR': str(self.path / 'inherited-state')},
+                cwd=self.path, env={'PATH': '/nonexistent', 'ST_NAME': 'inherited-name',
+                                   'ST_DATA_DIR': str(self.path / 'inherited-state')},
                 stdout=output, stderr=output, preexec_fn=prepare)
         self.processes.append(process)
         self.logs.append(log)
@@ -95,6 +96,11 @@ class RustClusterTests(unittest.TestCase):
             process, log = self.launch()
             self.wait_ready(process, log)
             self.assertEqual(re.findall(r'^ready (\w+)', log.read_text(), re.M), ['base', 'front'])
+            for name, role, port in [('base', 'counter', self.base), ('front', 'facade', self.front)]:
+                code, status = request(port, '/status', 'GET')
+                self.assertEqual(code, 200)
+                self.assertEqual(status['service'], dict(name=name, role=role, url=f'http://127.0.0.1:{port}'))
+                self.assertTrue(status['ready'])
             client = subprocess.run([str(self.binary), 'client', f'http://127.0.0.1:{self.front}'],
                 cwd=self.path, env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=8)
             self.assertEqual(client.returncode, 0, client.stderr)

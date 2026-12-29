@@ -18,6 +18,7 @@ test:
 	python3 tests/persistence.py
 	python3 tests/admission.py
 	python3 tests/queue_deadlines.py
+	python3 tests/inspection.py
 
 test-rust:
 	$(CARGO) test --offline --locked --manifest-path smalltalk-rs/Cargo.toml
@@ -43,3 +44,4 @@ test-rust-server:
 	ST_BACKEND=rust python3 tests/persistence.py
 	ST_BACKEND=rust python3 tests/admission.py
 	ST_BACKEND=rust python3 tests/queue_deadlines.py
+	ST_BACKEND=rust python3 tests/inspection.py

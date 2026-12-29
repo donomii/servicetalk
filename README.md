@@ -353,6 +353,49 @@ Without a configured state directory, stock and receipts reset on restart.
 Persistent inventory retains this duplicate protection through process restarts.
 Reservations have no expiry, cancellation, restocking, or storage limit yet.
 
+## Inspect a service
+
+`GET /status` returns service identity, a mailbox snapshot, and the current
+health of the configured direct dependency. With the shop running:
+
+```sh
+curl http://127.0.0.1:19182/status
+```
+
+```json
+{
+  "service": {"name": "orders", "role": "orders", "url": "http://127.0.0.1:19182"},
+  "ready": true,
+  "dependency": {"url": "http://127.0.0.1:19181", "ready": true},
+  "mailbox": {"outstanding": 0, "capacity": 32, "queueWaitMilliseconds": 1000}
+}
+```
+
+Both launchers pass the configured service name as `ST_NAME`; direct `serve`
+commands default to the role, and can set `ST_NAME` explicitly. Custom
+`STService on:exports:port:` instances default to name `service`, role `custom`,
+and no dependency; `identifyAs:role:dependency:` can supply metadata before start.
+Only identity, peer URL and aggregate mailbox usage are exposed, without journal
+paths, request payloads or reservation records.
+
+The endpoint always returns HTTP 200 for a successful inspection, including
+when `ready` is false. It accepts only GET (other methods return 405). With no
+peer, `dependency` is null and `ready` is true. With a peer, the service performs
+one GET of its `/health` with a one-second timeout, no retries or redirects; only
+HTTP 200 is ready. Connection failure, timeout or another status makes both
+readiness flags false. A later request probes again and observes recovery.
+This is direct-peer HTTP liveness, not a transitive dependency walk or a promise
+that a business call or storage write will succeed. No application methods run.
+
+Inspection bypasses the mailbox and remains available when admitted work is
+full. `outstanding` includes the active call, queued calls and canceled entries
+awaiting draining. A full mailbox can still have `ready: true`; inspect the count
+for capacity. The count is sampled after the peer probe, not an atomic snapshot
+across services. Probe I/O holds no admission lock. Connection limits and normal
+scheduler latency still apply; inspection is on demand, not a background monitor.
+`GET /health` retains its exact local `{"status":"ok"}` response during a peer
+outage, and cluster startup continues to use that local liveness check.
+
 ## Messages on the wire
 
 `GET /health` returns `{"status":"ok"}`. `POST /messages` accepts a selector
@@ -413,7 +456,7 @@ finishes, including when it raises an error. A caller disconnecting does not
 cancel admitted work or free its slot early. Queued work can expire independently
 of the connection as described below.
 
-`/health`, `/capabilities`, and envelope validation bypass the mailbox. Zinc's
+`/health`, `/capabilities`, `/status`, and envelope validation bypass the mailbox. Zinc's
 connection limit is set to 64 to leave room for inspection and busy responses
 while the mailbox is full. This is not reserved capacity: enough simultaneous
 or idle connections can still exhaust the connection limit, where Zinc returns
@@ -470,6 +513,7 @@ python3 tests/orders.py
 python3 tests/persistence.py
 python3 tests/admission.py
 python3 tests/queue_deadlines.py
+python3 tests/inspection.py
 ```
 
 Tests start independent VMs on ephemeral ports and clean them up. They cover
@@ -485,7 +529,10 @@ behind a test-only gate, check overload without stock mutation, recover an order
 after downstream overload, and verify slot release after receiver errors and
 caller disconnection. Deadline tests verify canceled calls never execute later,
 bounded canceled entries, running completion, and same-ID order recovery. The
-gate and inspection hook are not loaded by normal services.
+test gate and its outstanding-count hook are not loaded by normal services.
+Inspection tests cover all four identities, read-only behavior, dependency
+outage/recovery, status/redirect/timeout policy, and both launchers passing names;
+the copied native binary also reports configured identities without runtime files.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
 checks, and completed increments.
