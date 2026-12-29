@@ -35,6 +35,19 @@ impl Runtime {
         seen: &mut HashSet<(usize, usize)>,
     ) -> Result<bool, Signal> {
         self.tick()?;
+        match (left, right) {
+            (Value::Float(a), Value::Float(b)) => {
+                return Ok(f64::from_bits(*a) == f64::from_bits(*b))
+            }
+            (Value::Integer(n), Value::Float(bits)) | (Value::Float(bits), Value::Integer(n)) => {
+                let float = f64::from_bits(*bits);
+                return Ok(float >= i64::MIN as f64
+                    && float < 9223372036854775808.0
+                    && float.fract() == 0.0
+                    && float as i64 == *n);
+            }
+            _ => {}
+        }
         if left == right {
             return Ok(true);
         }
@@ -176,16 +189,19 @@ impl Runtime {
                 arity(arguments, 0)?;
                 Ok(Value::Boolean(receiver != Value::Nil))
             }),
-            "isInteger" | "isString" | "isSymbol" | "isArray" if object_protocol => answer!({
-                arity(arguments, 0)?;
-                let yes = match selector {
-                    "isInteger" => matches!(receiver, Value::Integer(_)),
-                    "isSymbol" => matches!(receiver, Value::Symbol(_)),
-                    "isString" => self.string(&receiver).is_ok(),
-                    _ => self.array(&receiver).is_ok(),
-                };
-                Ok(Value::Boolean(yes))
-            }),
+            "isInteger" | "isFloat" | "isString" | "isSymbol" | "isArray" if object_protocol => {
+                answer!({
+                    arity(arguments, 0)?;
+                    let yes = match selector {
+                        "isInteger" => matches!(receiver, Value::Integer(_)),
+                        "isFloat" => matches!(receiver, Value::Float(_)),
+                        "isSymbol" => matches!(receiver, Value::Symbol(_)),
+                        "isString" => self.string(&receiver).is_ok(),
+                        _ => self.array(&receiver).is_ok(),
+                    };
+                    Ok(Value::Boolean(yes))
+                })
+            }
             "ifNil:" | "ifNotNil:" | "ifNil:ifNotNil:" | "ifNotNil:ifNil:" => answer!({
                 let both = selector.matches(':').count() == 2;
                 arity(arguments, if both { 2 } else { 1 })?;
@@ -242,6 +258,7 @@ impl Runtime {
             "asString" => {
                 let text = match &receiver {
                     Value::Integer(n) => Some(n.to_string()),
+                    Value::Float(bits) => Some(crate::json::float_text(f64::from_bits(*bits))),
                     Value::Boolean(b) => Some(b.to_string()),
                     Value::Nil => Some("nil".into()),
                     Value::Character(c) => Some(c.to_string()),
@@ -355,6 +372,20 @@ impl Runtime {
         }
 
         if let Value::Class(class) = receiver {
+            if self.globals.get("STONJSON") == Some(&class) {
+                match selector {
+                    "fromString:" => answer!({
+                        arity(arguments, 1)?;
+                        self.decode_json(&self.string(&arguments[0])?)
+                    }),
+                    "toString:" => answer!({
+                        arity(arguments, 1)?;
+                        let text = self.encode_json(&arguments[0])?;
+                        Ok(self.allocate(Object::String(text)))
+                    }),
+                    _ => {}
+                }
+            }
             if selector == "name" {
                 answer!({
                     arity(arguments, 0)?;

@@ -6,7 +6,7 @@ projects, parser generators, HTTP frameworks, or JSON packages. The existing
 Smalltalk service programs remain the application; Rust will implement the
 language, object model, and runtime facilities they need.
 
-**Current stage: tokenizer, parser, collections, and typed error handlers.** It runs the
+**Current stage: execution, collections, typed errors, and wire JSON.** It runs the
 original `STCounter` and `STInventory` Smalltalk methods locally. HTTP services,
 remote orders, and persistence are not executable on Rust yet. The existing Pharo commands
 remain the runnable cluster implementation during migration. Pharo is a
@@ -37,8 +37,9 @@ assignment, decimal integers (including negative values), quoted strings and
 symbols, characters, literal/byte-array openings, block/dynamic-array punctuation,
 returns, cascades, and file-in separators. Strings support doubled single quotes
 and Unicode content. Integer text is not restricted to machine integer size;
-execution currently accepts only checked signed 64-bit integers. Floats,
-radix/exponent numbers, and Unicode identifiers are not implemented. The lexer rejects
+execution currently accepts only checked signed 64-bit integer literals. Floating-point
+source syntax, radix/exponent source numbers, and Unicode identifiers are not implemented.
+JSON can introduce finite binary64 values, as described below. The lexer rejects
 unsupported number forms rather than silently treating them as supported integers.
 
 ## Parse Smalltalk
@@ -98,7 +99,7 @@ The inventory example also uses the unchanged domain methods:
 It returns the initial catalog (`notebook: 10`, `pen: 25`), a `reserved` receipt,
 `true` for an equal repeated receipt, an `outOfStock` receipt, the final catalog
 (`notebook: 8`, `pen: 25`), and nil for an unknown reservation. Results use nested
-literal arrays for inspection; dictionaries themselves are not yet JSON-encoded.
+literal arrays for tagged inspection; wire JSON also supports dictionaries below.
 This demonstrates local inventory behavior, without HTTP, journals, or a cluster.
 
 The error example exercises inventory validation plus typed handlers, `pass`, and
@@ -119,6 +120,59 @@ a test subclass; its success/validation/remote/storage branches select
 must be a literal value (including nested arrays); classes, ordinary instances,
 blocks, and cyclic results cannot yet be encoded. These inspection values are
 not the ServiceTalk HTTP/JSON envelope. Errors exit nonzero without partial output.
+JSON floats use a `float-bits` tag containing the unsigned decimal IEEE-754 word;
+floating-point Smalltalk source literals are still unsupported.
+
+## Wire JSON
+
+The original parser/encoder implements the data calls already present in the
+services: `STONJSON fromString:` creates real mutable Smalltalk arrays/dictionaries,
+and `STONJSON toString:` serializes them. `STONJSON` is a compatibility class name,
+not an imported implementation. Business methods still execute as Smalltalk.
+`run-json FILE...` installs/evaluates files like `run`, then writes the final
+result as ordinary wire JSON, allowing dictionary results:
+
+```sh
+./smalltalk-rs/target/debug/smalltalk-rs run-json src/ServiceTalk.st examples/json-local.st
+```
+
+The example parses a message, invokes unchanged inventory methods, round-trips the
+receipt and returns `result`, `catalog`, and a journal-shaped `version: 1` record.
+Stock ends at notebook 8 / pen 25. It copies the receipt for the journal field
+because Pharo JSON rejects shared container references. This is local data
+interchange; it does not open a socket or write a journal.
+
+Supported wire values are nil/null, booleans, signed 64-bit integers, finite
+binary64 decimals/exponents, strings/symbols, arrays, and dictionaries with
+string/symbol keys. Duplicate object keys use the last value. Shared arrays/maps
+and cycles fail, matching the Pharo oracle; repeated strings are allowed.
+Byte arrays, characters, classes, blocks and arbitrary objects are unsupported.
+Key order and numeric/escape spelling need not match Pharo byte for byte.
+
+JSON numbers with a decimal point remain floats, even `1.0`. Exponent forms
+without a decimal point become integers when exactly integral (`1e2`, `100e-2`),
+matching Pharo's quantity-validation behavior. Nonintegral exponents use binary64;
+Pharo uses exact Fractions for some such forms, an unsupported numeric distinction.
+`isFloat`, equality, class and string
+inspection are available; float arithmetic, full numeric hierarchy/identity and
+source syntax remain pending. Integers outside i64 and nonfinite floats fail;
+binary64 rounding and underflow apply. No arbitrary-precision JSON numbers yet.
+
+The parser consumes the complete input, with JSON whitespace/number rules,
+UTF-8 strings, escapes and paired UTF-16 surrogate decoding. It rejects unescaped
+controls, invalid/unpaired surrogates, invalid escapes and trailing data. Errors
+from the Smalltalk API are catchable `Error` instances; parse locations use UTF-8
+byte offsets. Parsing/encoding are capped at 4 MiB, 64 nested child levels and
+100,000 value nodes. Runtime steps may impose a lower limit, especially with
+linear dictionaries. Intermediate string copies are also bounded before encoding.
+These are development limits, not a hardened network boundary or full Pharo
+parser-extension parity. The future HTTP layer must retain its own request limit.
+
+The public `json::{parse, stringify, Value}` module is independent of execution.
+`Runtime::json_parse` / `json_stringify` map to/from runtime values, resetting the
+external-call budget. All implementations are original and use only std, following
+the public [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) behavior specification.
+No specification code or third-party JSON implementation was copied.
 
 The original execution layer compiles syntax trees to internal node/code indices
 and interprets actual Smalltalk messages. It supports declared instance fields,
@@ -193,7 +247,8 @@ This is still a partial runtime:
   expression activations. Indexed allocations are capped at 1,000,000 elements.
   These development limits report errors; they are not a hardened resource sandbox.
 
-The embedding API is `runtime::Runtime::{eval, load_file, send_message, value_json}`.
+The embedding API is `runtime::Runtime::{eval, load_file, send_message, value_json,
+json_parse, json_stringify}`.
 Values and arena handles must be used only with the runtime that produced them.
 No code path calls another interpreter or embeds hardcoded counter/shop behavior.
 
@@ -205,7 +260,8 @@ With the existing pinned Pharo runtime installed (`./scripts/setup`), run:
 python3 tests/rust_lex.py
 python3 tests/rust_parse.py
 python3 tests/rust_exec.py
-# Or run Rust unit tests and all three comparison suites: make test-rust
+python3 tests/rust_json.py
+# Or run Rust unit tests and all four comparison suites: make test-rust
 ```
 
 The lexical test finds every `.st` file under `src`, `smalltalk-rs/src`, `scripts`, `examples`, and `tests/fixtures`, scans
@@ -222,7 +278,7 @@ expected trees, malformed input, byte offsets, and excessive nesting. These are
 syntax checks; they do not establish execution compatibility.
 
 The execution suite loads the unchanged service definitions and original test
-objects in independent Rust and Pharo runtimes. It compares 131 results and 29
+objects in independent Rust and Pharo runtimes. It compares 137 results and 29
 failures, covering local counter and inventory state/validation, dictionary copies,
 equal-key lookup, nil values, custom equality, sorting, reservation deduplication,
 out-of-stock retries, defensive copies, inheritance, class-side lookup,
@@ -237,9 +293,19 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (14 files, 5,132 spans and 149 declarations total).
+the lexical/parser comparisons (16 files, 5,346 spans and 152 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
+
+Ten JSON Rust tests check syntax/Unicode, numeric boundaries, encoding, malformed
+input, depth/node/byte limits, real mutable dictionaries, shared containers,
+catchable errors, bounded intermediate copies and original inventory validation.
+The separate wire suite compares 32 parsed documents, 13 encoded programs and
+11 failures with Pharo, including configurations, journal-shaped records and
+Unicode. Comparisons use decoded JSON meaning, not key order or byte spelling;
+unit tests separately enforce stricter syntax and implementation limits. Its
+JSON inventory example also runs with an empty environment and unusable PATH.
+There are 61 Rust tests in total. Pharo remains test tooling only.
 
 The oracle calls the existing Pharo
 [`OCScanner scanTokens:` API](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/AST-Core/OCScanner.class.st); no scanner

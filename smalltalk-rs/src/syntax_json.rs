@@ -1,5 +1,5 @@
 //! Stable syntax-tree JSON for CLI inspection and independent comparison tests.
-//! This is an output encoder, not the future service JSON protocol parser.
+//! Separate from the service JSON protocol parser/encoder in `json`.
 
 use crate::parser::{Declaration, Expr, Literal, Message, Method, Sequence};
 
@@ -31,6 +31,7 @@ fn strings(values: &[String]) -> String {
 impl Literal {
     pub fn to_json(&self) -> String {
         match self {
+            Self::FloatBits(bits) => list([text("float-bits"), text(&bits.to_string())]),
             Self::Integer(s) => list([text("integer"), text(s)]),
             Self::String(s) => list([text("string"), text(s)]),
             Self::Symbol(s) => list([text("symbol"), text(s)]),

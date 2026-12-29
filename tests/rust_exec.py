@@ -119,6 +119,12 @@ def main():
         "| trace result | trace := ''. result := [ [ 1 // 0 ] ensure: [ trace := trace , 'C' ] ] on: Error do: [ :error | trace := trace , 'H'. 4 ]. {result. trace}",
         "[ :x | x ] on: Error do: [ :error | #caught ]",
         "[ [ Error signal: 'x' ] on: Error do: [ :a :b | 1 ] ] on: Error do: [ :error | #caught ]",
+        "STONJSON fromString: '1.5'",
+        "{(STONJSON fromString: '1.0') isInteger. (STONJSON fromString: '1.0') isFloat. (STONJSON fromString: '1.0') = 1}",
+        "(STONJSON fromString: '9007199254740992.0') = 9007199254740993",
+        "[ STONJSON fromString: '{' ] on: Error do: [ :error | error isKindOf: Error ]",
+        "{(STONJSON fromString: '1e2') isInteger. (STONJSON fromString: '100e-2') isInteger. (STONJSON fromString: '1.0e2') isInteger}",
+        "(STInventory new reserve: 'pen' quantity: (STONJSON fromString: '10e-1') withId: 'scaled') at: 'quantity'",
     ]
     invalid = [
         'STCounter new add: -1', 'STCounter new add: 1000001', 'STCounter new add: true',
