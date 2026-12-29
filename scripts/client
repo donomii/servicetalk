@@ -2,4 +2,4 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 export ST_URL=${1:-http://127.0.0.1:19082}
-exec "$root/scripts/pharo" st --quit --no-source "$root/src/ServiceTalk.st" "$root/scripts/client.st"
+exec "$root/scripts/run-st" "$root/src/ServiceTalk.st" "$root/scripts/client.st"

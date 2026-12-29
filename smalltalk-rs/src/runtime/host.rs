@@ -1,0 +1,110 @@
+//! Standard-library host calls required by the existing launch/client scripts.
+use super::*;
+use std::io::Write;
+use std::time::Duration;
+
+impl Runtime {
+    pub(super) fn host_primitive(
+        &mut self,
+        receiver: &Value,
+        selector: &str,
+        arguments: &[Value],
+    ) -> Option<Answer> {
+        macro_rules! answer {
+            ($count:expr, $body:block) => {
+                return Some((|| -> Answer {
+                    if arguments.len() != $count {
+                        return Err(failure("Wrong argument count"));
+                    }
+                    $body
+                })())
+            };
+        }
+        if let Value::Class(class) = receiver {
+            if self.heap.globals.get("STHost") == Some(class) {
+                match selector {
+                    "environment" => answer!(0, {
+                        let dictionary = self.send(
+                            Value::Class(self.heap.globals["Dictionary"]),
+                            "new",
+                            vec![],
+                            None,
+                        )?;
+                        for (key, value) in std::env::vars_os() {
+                            if let (Some(key), Some(value)) = (key.to_str(), value.to_str()) {
+                                let key = self.allocate(Object::String(key.into()));
+                                let value = self.allocate(Object::String(value.into()));
+                                self.send(dictionary.clone(), "at:put:", vec![key, value], None)?;
+                            }
+                        }
+                        Ok(dictionary)
+                    }),
+                    "stdout" => answer!(0, { Ok(self.allocate(Object::Stdout)) }),
+                    "integer:" => answer!(1, {
+                        let text = self.string(&arguments[0])?;
+                        let integer = text
+                            .parse::<i64>()
+                            .map_err(|_| failure("Expected decimal integer string"))?;
+                        Ok(Value::Integer(integer))
+                    }),
+                    "fileReference:" => answer!(1, {
+                        Ok(
+                            self.allocate(Object::FileReference(std::path::PathBuf::from(
+                                self.string(&arguments[0])?,
+                            ))),
+                        )
+                    }),
+                    "sleepMilliseconds:" => answer!(1, {
+                        let millis = Self::integer(&arguments[0])?;
+                        if !(0..=300_000).contains(&millis) {
+                            return Err(failure("Delay must be 0..300000 milliseconds"));
+                        }
+                        self.without_heap(|| {
+                            std::thread::sleep(Duration::from_millis(millis as u64))
+                        })?;
+                        Ok(receiver.clone())
+                    }),
+                    _ => {}
+                }
+            }
+        }
+        let Value::Reference(id) = receiver else {
+            return None;
+        };
+        match &self.heap.objects[*id] {
+            Object::Stdout => match selector {
+                "nextPutAll:" => answer!(1, {
+                    let text = self.string(&arguments[0])?;
+                    std::io::stdout()
+                        .write_all(text.as_bytes())
+                        .map_err(|e| failure(e.to_string()))?;
+                    Ok(receiver.clone())
+                }),
+                "lf" => answer!(0, {
+                    std::io::stdout()
+                        .write_all(b"\n")
+                        .map_err(|e| failure(e.to_string()))?;
+                    Ok(receiver.clone())
+                }),
+                "flush" => answer!(0, {
+                    std::io::stdout()
+                        .flush()
+                        .map_err(|e| failure(e.to_string()))?;
+                    Ok(receiver.clone())
+                }),
+                _ => {}
+            },
+            Object::FileReference(path) if selector == "exists" => {
+                let path = path.clone();
+                answer!(0, {
+                    let exists = self
+                        .without_heap(|| path.try_exists())?
+                        .map_err(|e| failure(e.to_string()))?;
+                    Ok(Value::Boolean(exists))
+                })
+            }
+            _ => {}
+        }
+        None
+    }
+}

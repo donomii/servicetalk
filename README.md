@@ -5,8 +5,8 @@
 Development is now migrating incrementally to [smalltalk-rs](smalltalk-rs/README.md),
 an original Smalltalk runtime in Rust using only its standard libraries. Its
 tokenizer, parser, and first execution layer have Pharo compatibility checks. It
-runs the existing counter and inventory domain locally; HTTP services and
-persistence still use Pharo.
+runs the unchanged in-memory counter/facade and inventory/orders HTTP clusters.
+Journal persistence still uses Pharo during migration.
 Typed error handlers also execute the service's original error-status selection locally.
 Original JSON parsing/encoding supports its existing data calls; try the
 [local JSON example](smalltalk-rs/README.md#wire-json).
@@ -15,10 +15,24 @@ Pharo peers; try the [mixed-runtime counter example](smalltalk-rs/README.md#outb
 The original request router and dispatcher also run in
 [in-process compatibility tests](smalltalk-rs/README.md#request-routing-and-dispatch),
 and the [original mailbox and admission logic](smalltalk-rs/README.md#processes-and-the-service-mailbox)
-now run with real Smalltalk processes. The socket listener remains pending.
-The Pharo implementation and commands below remain the runnable cluster reference.
+now run with real Smalltalk processes and an original Rust HTTP listener.
+The Pharo implementation remains the default reference backend.
 New increments are submitted as PRs for review; see the
 [migration roadmap](smalltalk-rs/ROADMAP.md).
+
+Run either in-memory demo with Rust services and Rust clients, without installing
+Pharo (the existing demo/cluster launcher uses Python's standard library):
+
+```sh
+cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
+ST_BACKEND=rust ./scripts/demo
+ST_BACKEND=rust ./scripts/demo --shop
+ST_BACKEND=rust ./scripts/cluster examples/shop.json
+```
+
+The binary also [runs the existing Smalltalk scripts directly](smalltalk-rs/README.md#inbound-http-and-rust-clusters)
+without a Python launcher. `data_dir` configurations are rejected for Rust until
+journal compatibility is implemented; use the default Pharo backend for those.
 
 A small proof of concept for microservice talk: ordinary Smalltalk messages cross
 process boundaries over HTTP. A counter is an object in one Pharo VM. A façade

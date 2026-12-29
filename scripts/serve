@@ -15,6 +15,11 @@ def main():
     os.environ['ST_PEER'] = sys.argv[3] if len(sys.argv) > 3 else (
         'http://127.0.0.1:19181' if role == 'orders' else 'http://127.0.0.1:19081')
     directory = os.environ.get('ST_DATA_DIR')
+    backend = os.environ.get('ST_BACKEND', 'pharo')
+    if backend not in ('pharo', 'rust'):
+        raise ValueError('ST_BACKEND must be pharo or rust')
+    if backend == 'rust' and directory is not None:
+        raise ValueError('smalltalk-rs journal persistence is not implemented yet; use an in-memory configuration')
     if directory is not None:
         if role not in ('inventory', 'orders') or not directory:
             raise ValueError('ST_DATA_DIR requires inventory or orders and a nonempty path')
@@ -27,7 +32,7 @@ def main():
             raise ValueError(f'{role} state directory is already in use: {path}') from error
         os.set_inheritable(lock, True)  # The VM holds the lock even if its launcher dies.
         os.environ['ST_DATA_DIR'] = str(path)
-    os.execv(str(ROOT / 'scripts/pharo'), [str(ROOT / 'scripts/pharo'), 'st', '--no-source',
+    os.execv(str(ROOT / 'scripts/run-st'), [str(ROOT / 'scripts/run-st'),
                                          str(ROOT / 'src/ServiceTalk.st'), str(ROOT / 'scripts/serve.st')])
 
 

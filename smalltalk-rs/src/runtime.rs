@@ -2,9 +2,11 @@
 //! standard-library threads preserve suspended interpreter stacks.
 
 mod exceptions;
+mod host;
 mod json;
 mod primitives;
 mod processes;
+mod server;
 
 use crate::parser::{self, Declaration, Expr, Literal, Message, Method, Sequence};
 use processes::Scheduler;
@@ -78,6 +80,10 @@ enum Object {
         items: VecDeque<Value>,
         waiters: VecDeque<usize>,
     },
+    HttpListener(Arc<crate::http::server::Listener>),
+    HttpConnection(Arc<crate::http::server::ServerConnection>),
+    Stdout,
+    FileReference(std::path::PathBuf),
 }
 
 struct Class {
@@ -223,6 +229,13 @@ impl Runtime {
             .global_values
             .insert("Processor".into(), processor);
         runtime.process_value = runtime.allocate(Object::Process(0));
+        let smalltalk = runtime
+            .eval("SmalltalkImage new")
+            .expect("embedded Smalltalk global");
+        runtime
+            .heap
+            .global_values
+            .insert("Smalltalk".into(), smalltalk);
         runtime.step_limit = limit;
         runtime.steps = 0;
         runtime
@@ -664,6 +677,10 @@ impl Runtime {
                 Object::Process(_) => "Process",
                 Object::Semaphore { .. } => "Semaphore",
                 Object::Queue { .. } => "SharedQueue",
+                Object::HttpListener(_) => "STHttpListener",
+                Object::HttpConnection(_) => "STHttpConnection",
+                Object::Stdout => "STOutput",
+                Object::FileReference(_) => "FileReference",
             },
         };
         self.heap.globals[name]
