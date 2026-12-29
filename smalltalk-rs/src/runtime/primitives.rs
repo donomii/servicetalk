@@ -17,7 +17,7 @@ fn checked(value: Option<i64>) -> Answer {
 }
 
 impl Runtime {
-    fn inherits(&self, class: usize, expected: usize) -> bool {
+    pub(super) fn inherits(&self, class: usize, expected: usize) -> bool {
         let mut next = Some(class);
         while let Some(id) = next {
             if id == expected {
@@ -91,7 +91,7 @@ impl Runtime {
         Err(failure("Expected block"))
     }
 
-    fn cull(&mut self, block: Value, argument: Value) -> Answer {
+    pub(super) fn cull(&mut self, block: Value, argument: Value) -> Answer {
         let arguments = if self.block_arity(&block)? == 0 {
             vec![]
         } else {
@@ -355,6 +355,12 @@ impl Runtime {
         }
 
         if let Value::Class(class) = receiver {
+            if selector == "name" {
+                answer!({
+                    arity(arguments, 0)?;
+                    Ok(Value::Symbol(self.classes[class].name.clone()))
+                });
+            }
             if selector == "subclass:instanceVariableNames:classVariableNames:package:" {
                 answer!({
                     arity(arguments, 4)?;
@@ -556,8 +562,20 @@ impl Runtime {
         }
 
         if let Value::Reference(id) = receiver {
+            if matches!(selector, "signal" | "pass")
+                && self.inherits(self.class_of(&receiver), self.globals["Exception"])
+            {
+                answer!({
+                    arity(arguments, 0)?;
+                    self.raise_exception(receiver)
+                });
+            }
             match self.objects[id].clone() {
                 Object::Closure { .. } => match selector {
+                    "on:do:" => answer!({
+                        arity(arguments, 2)?;
+                        self.on_do(receiver, arguments[0].clone(), arguments[1].clone())
+                    }),
                     "value" | "value:" | "value:value:" | "value:value:value:" => answer!({
                         arity(arguments, selector.matches(':').count())?;
                         self.block(receiver, arguments.to_vec())

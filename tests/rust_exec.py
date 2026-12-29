@@ -1,8 +1,8 @@
 """Compare execution with Pharo, including unchanged counter/inventory methods.
 
 Every snippet is project-authored trusted test material. No external source is
-evaluated. Error comparisons check failure, not exception classes/messages: the
-Smalltalk exception hierarchy has not yet been implemented in Rust.
+evaluated. Unhandled-error comparisons check failure, not class/message parity.
+Handled explicit errors also compare returned types, messages and cleanup traces.
 """
 import json
 import os
@@ -20,7 +20,7 @@ def main():
                     str(ROOT / 'smalltalk-rs/Cargo.toml')], check=True)
     binary = ROOT / 'smalltalk-rs/target/debug/smalltalk-rs'
     services = ROOT / 'src/ServiceTalk.st'
-    objects = ROOT / 'tests/fixtures/execution.st'
+    objects = [ROOT / 'tests/fixtures/execution.st', ROOT / 'tests/fixtures/exceptions.st']
     valid = [
         (ROOT / 'examples/counter-local.st').read_text(),
         '', '1 + 2 * 3', '1 + (2 * 3)', '1-2 abs',
@@ -88,6 +88,37 @@ def main():
         "| inventory receipt lookup | inventory := STInventory new. receipt := inventory reserve: 'pen' quantity: 3 withId: 'x'. receipt at: 'status' put: 'changed'. lookup := inventory reservation: 'x'. lookup at: 'quantity' put: 999. {(inventory reservation: 'x') at: 'status'. (inventory reservation: 'x') at: 'quantity'. (inventory catalog at: 2) at: 'available'}",
         "| inventory catalog | inventory := STInventory new. catalog := inventory catalog. (catalog at: 1) at: 'available' put: 0. (inventory catalog at: 1) at: 'available'",
         "| inventory | inventory := STInventory new. inventory reserve: 'notebook' quantity: 11 withId: 'no-stock'. inventory reserve: 'notebook' quantity: 1 withId: 'ok'. {(inventory reserve: 'notebook' quantity: 11 withId: 'no-stock') at: 'status'. (inventory catalog at: 1) at: 'available'}",
+        (ROOT / 'examples/errors-local.st').read_text(),
+        '[ 7 ] on: Error do: [ 9 ]', '[ Error signal: \'message\' ] on: Error do: [ 9 ]',
+        "[ Error signal: '日本語' ] on: Error do: [ :error | {error class name. error messageText. error isKindOf: Exception} ]",
+        "[ Error new signal: 'instance' ] on: Exception do: [ :error | error messageText ]",
+        "[ Error signal ] on: Error do: [ :error | error messageText ]",
+        "[ STRemoteError signal: 'remote' ] on: Error do: [ :error | {error class name. error messageText} ]",
+        "[ [ STStorageError signal: 'disk' ] on: STRemoteError do: [ 1 ] ] on: STStorageError do: [ :error | error messageText ]",
+        "[ [ Error signal: 'inner' ] on: Error do: [ :error | Error signal: 'outer' ] ] on: Error do: [ :error | error messageText ]",
+        "| trace | trace := ''. [ [ [ Error signal: 'x' ] on: STStorageError do: [ 1 ] ] on: Error do: [ :error | STStorageError signal: 'nested' ] ] on: STStorageError do: [ :error | trace := 'outer' ]. trace",
+        "| trace value | trace := ''. value := [ [ Error signal: 'x' ] ensure: [ trace := trace , 'C' ] ] on: Error do: [ :error | trace := trace , 'H'. 4 ]. {value. trace}",
+        "| trace value | trace := ''. value := [ [ Error signal: 'x' ] on: Error do: [ :error | trace := trace , 'H'. 4 ] ] ensure: [ trace := trace , 'C' ]. {value. trace}",
+        "| trace value | trace := ''. value := [ [ [ Error signal: 'x' ] ensure: [ trace := trace , 'C' ] ] on: Error do: [ :error | trace := trace , 'I'. error pass ] ] on: Error do: [ :error | trace := trace , 'O'. 5 ]. {value. trace}",
+        "| trace value | trace := ''. value := [ [ [ Error signal: 'x' ] on: Error do: [ :error | trace := trace , 'I'. error pass ] ] ensure: [ trace := trace , 'C' ] ] on: Error do: [ :error | trace := trace , 'O'. 5 ]. {value. trace}",
+        "| trace value | trace := ''. value := [ [ [ Error signal: 'x' ] ensure: [ trace := trace , 'C'. STStorageError signal: 'cleanup' ] ] on: Error do: [ :error | trace := trace , 'H'. 4 ] ] on: Error do: [ :error | trace := trace , 'O'. error messageText ]. {value. trace}",
+        "| exception first second | exception := Error new messageText: 'reused'. first := [ exception signal ] on: Error do: [ :error | error == exception ]. second := [ exception signal ] on: Error do: [ :error | error == exception ]. {first. second}",
+        "| exception | exception := [ Error signal: 'held' ] on: Error do: [ :error | error ]. {exception class name. exception messageText}",
+        "[ [ Error signal: 'x' ] on: Error do: [ :error | [ Error signal: 'nested' ] on: Error do: [ :nested | nested messageText ] ] ] on: Error do: [ 'wrong' ]",
+        "[ 1 // 0 ] on: Error do: [ :error | error isKindOf: Error ]",
+        "[ #(1) at: 2 ] on: Error do: [ :error | error isKindOf: Error ]",
+        "[ Object new unknown ] on: Error do: [ :error | error isKindOf: Error ]",
+        "[ [ :a | a ] value ] on: Error do: [ :error | error isKindOf: Error ]",
+        "| service | service := STErrorServiceProbe new receiver: STFailureProbe new. service invoke: #happy arguments: #()",
+        "| service | service := STErrorServiceProbe new receiver: STFailureProbe new. service invoke: #remote arguments: #()",
+        "| service | service := STErrorServiceProbe new receiver: STFailureProbe new. service invoke: #storage arguments: #()",
+        "| service | service := STErrorServiceProbe new receiver: STFailureProbe new. service invoke: #local arguments: #()",
+        "| service | service := STErrorServiceProbe new receiver: STCounter new. service invoke: #add: arguments: #(-1)",
+        "| service | service := STErrorServiceProbe new receiver: STInventory new. service invoke: #reserve:quantity:withId: arguments: #('pen' 0 'bad')",
+        "| object | object := STExecutionBase new. {object handlerReturn. object cleanupCount. object protectedReturn}",
+        "| trace result | trace := ''. result := [ [ 1 // 0 ] ensure: [ trace := trace , 'C' ] ] on: Error do: [ :error | trace := trace , 'H'. 4 ]. {result. trace}",
+        "[ :x | x ] on: Error do: [ :error | #caught ]",
+        "[ [ Error signal: 'x' ] on: Error do: [ :a :b | 1 ] ] on: Error do: [ :error | #caught ]",
     ]
     invalid = [
         'STCounter new add: -1', 'STCounter new add: 1000001', 'STCounter new add: true',
@@ -106,6 +137,9 @@ def main():
         "STInventory new reservation: 3",
         "| inventory | inventory := STInventory new. inventory reserve: 'pen' quantity: 1 withId: 'x'. inventory reserve: 'pen' quantity: 2 withId: 'x'",
         "| inventory | inventory := STInventory new. inventory reserve: 'pen' quantity: 1 withId: 'x'. inventory reserve: 'notebook' quantity: 1 withId: 'x'",
+        "Error signal: 'unhandled'", "[ Error signal: 'unmatched' ] on: STStorageError do: [ 1 ]",
+        "[ Error signal: 'passed' ] on: Error do: [ :error | error pass ]",
+        "[ Error signal: 'handler failure' ] on: Error do: [ :error | self error: 'uncaught nested' ]",
     ]
     jobs = [{'source': source} for source in valid] + [{'source': source, 'error': True} for source in invalid]
     (ROOT / '.run').mkdir(exist_ok=True)
@@ -113,7 +147,7 @@ def main():
         path = Path(directory)
         request = path / 'jobs.json'
         request.write_text(json.dumps(jobs, ensure_ascii=False))
-        oracle = subprocess.run([str(ROOT / 'scripts/pharo'), 'st', '--no-source', str(services), str(objects),
+        oracle = subprocess.run([str(ROOT / 'scripts/pharo'), 'st', '--no-source', str(services), *map(str, objects),
                                  str(ROOT / 'tests/fixtures/exec-oracle.st')],
                                 env=dict(os.environ, ST_EXEC_JOBS=str(request)), capture_output=True, text=True, timeout=30)
         assert oracle.returncode == 0, oracle.stdout + oracle.stderr
@@ -121,7 +155,7 @@ def main():
         for i, (job, pharo) in enumerate(zip(jobs, expected, strict=True)):
             source = path / 'input.st'
             source.write_text(job['source'])
-            rust = subprocess.run([str(binary), 'run', str(services), str(objects), str(source)],
+            rust = subprocess.run([str(binary), 'run', str(services), *map(str, objects), str(source)],
                                   capture_output=True, text=True, timeout=10)
             if job.get('error'):
                 assert 'error' in pharo, (job['source'], pharo)
@@ -131,16 +165,12 @@ def main():
                 assert rust.returncode == 0, (job['source'], rust.stderr)
                 assert json.loads(rust.stdout) == pharo['value'], (job['source'], rust.stdout, pharo['value'])
             print(f"execution {i}: {'failure' if job.get('error') else 'result'} agrees")
-        standalone = subprocess.run([str(binary), 'run', str(services),
-                                     str(ROOT / 'examples/counter-local.st')],
-                                    env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=10)
-        assert standalone.returncode == 0, standalone.stderr
-        assert json.loads(standalone.stdout) == expected[0]['value']
-        inventory_example = ROOT / 'examples/inventory-local.st'
-        inventory = subprocess.run([str(binary), 'run', str(services), str(inventory_example)],
-                                  env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=10)
-        assert inventory.returncode == 0, inventory.stderr
-        assert json.loads(inventory.stdout) == expected[valid.index(inventory_example.read_text())]['value']
+        for name in ('counter-local.st', 'inventory-local.st', 'errors-local.st'):
+            example = ROOT / 'examples' / name
+            standalone = subprocess.run([str(binary), 'run', str(services), str(example)],
+                                        env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=10)
+            assert standalone.returncode == 0, standalone.stderr
+            assert json.loads(standalone.stdout) == expected[valid.index(example.read_text())]['value']
         source.write_text('1 + 2 * 3')
         evaluated = subprocess.run([str(binary), 'eval', str(source)],
                                    env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=10)

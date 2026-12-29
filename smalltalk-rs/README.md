@@ -6,7 +6,7 @@ projects, parser generators, HTTP frameworks, or JSON packages. The existing
 Smalltalk service programs remain the application; Rust will implement the
 language, object model, and runtime facilities they need.
 
-**Current stage: tokenizer, parser, and an execution foundation.** It runs the
+**Current stage: tokenizer, parser, collections, and typed error handlers.** It runs the
 original `STCounter` and `STInventory` Smalltalk methods locally. HTTP services,
 remote orders, and persistence are not executable on Rust yet. The existing Pharo commands
 remain the runnable cluster implementation during migration. Pharo is a
@@ -101,6 +101,19 @@ It returns the initial catalog (`notebook: 10`, `pen: 25`), a `reserved` receipt
 literal arrays for inspection; dictionaries themselves are not yet JSON-encoded.
 This demonstrates local inventory behavior, without HTTP, journals, or a cluster.
 
+The error example exercises inventory validation plus typed handlers, `pass`, and
+cleanup ordering:
+
+```sh
+./smalltalk-rs/target/debug/smalltalk-rs run src/ServiceTalk.st examples/errors-local.st
+```
+
+It returns the validation message, `Offline`, and trace `IOC`: the inner handler
+and outer handler run before cleanup. The original `STService invoke:arguments:`
+also runs in compatibility tests, with only response serialization overridden by
+a test subclass; its success/validation/remote/storage branches select
+200/422/502/503. This is local dispatch coverage, not an HTTP server.
+
 `run FILE...` installs/evaluates each traditional file-in in order in one runtime.
 `eval FILE` evaluates one script without file-in chunk decoding. The final result
 must be a literal value (including nested arrays); classes, ordinary instances,
@@ -115,7 +128,8 @@ implicitly return their receiver; explicit returns carry a home activation.
 Closures capture shared lexical cells and their receiver, keep block-local scopes
 separate, and can escape. A nonlocal return unwinds to its active defining home;
 returning after that home exits fails with `BlockCannotReturn`. `ensure:` cleanup
-runs on normal completion, nonlocal return, and interpreter error.
+runs on normal completion, nonlocal return, and signaled errors. Development
+execution limits can prevent cleanup; their behavior is described below.
 
 The initial native core operations cover checked integer arithmetic/comparison,
 booleans and lazy conditionals, nil conditionals, block invocation/loops, strings
@@ -129,7 +143,7 @@ access and equality), dictionary creation, lookup, replacement, presence/size,
 enumeration, shallow copying and equality, plus array `includes:`, `asArray`,
 `sorted` and `sorted:`. These are ordinary Smalltalk methods parsed and executed
 by this runtime, embedded at build time with no separate installed library.
-The only new native operation is string/symbol relational comparison using
+The collection methods use native string/symbol relational comparison with
 Unicode scalar order. Sorting copies its input and uses stable insertion sort
 when the comparison block orders equal elements with `<=`.
 
@@ -142,6 +156,27 @@ Iteration order is unspecified; comparisons deliberately sort keys where needed.
 Hash APIs, key removal, the complete collection hierarchy/protocol, and guarantees
 for mutating keys or dictionaries during enumeration are not implemented.
 
+`Exception` and `Error` are original Smalltalk classes with ordinary inherited
+message fields. Class/instance `signal` and `signal:`, `messageText`,
+`messageText:`, and the class `name` protocol support the existing service error
+subclasses. Block `on:do:` selects the nearest dynamically active matching class
+or superclass handler; its result abandons the protected computation. Handlers
+can take zero arguments or one exception argument. `pass` delegates to an outer
+handler at the signal point; protected `ensure:` blocks run while unwinding after
+the chosen handler returns. Handler failures are outside their own protection.
+Nested handlers, explicit nonlocal returns and cleanup preserve their scopes.
+
+The exception protocol is deliberately incomplete. Filters must be a single
+`Exception` subclass, and `pass` is supported within an active handler. Exception
+sets, `resume`, `retry`, explicit exception `return:`, `outer`, `resignalAs:`,
+`ifCurtailed:`, context inspection, notifications and debugger integration are
+pending. Native execution faults become generic `Error` instances; Pharo's
+specific native fault classes/messages (such as `ZeroDivide`) are not equivalent.
+Parse/compile failures are outside runtime handlers. Execution step/nesting limits
+abort the evaluation and cannot be caught by application handlers; exhausted
+limits can also prevent ensured cleanup. Each subsequent external call gets a
+fresh budget, and handler frames are removed on every normal/exceptional exit.
+
 This is still a partial runtime:
 
 - Integers are checked signed 64-bit values. Overflow and larger parsed literals
@@ -149,7 +184,7 @@ This is still a partial runtime:
   parity outside the normal small-integer range remain to be implemented.
 - The core class hierarchy is a bootstrap subset. Full metaclasses, class variables,
   class redefinition, full collections, mutable string operations,
-  and Smalltalk `on:do:`/exception objects are pending. Unsupported sends fail.
+  and the full exception hierarchy/protocol are pending. Unsupported sends fail.
 - Bindings resolve when used; there is no complete Pharo semantic-analysis pass.
   Locals start at nil, arguments are read-only, and undeclared writes fail.
 - The arena retains objects, frames, and compiled code until the runtime is dropped;
@@ -187,19 +222,22 @@ expected trees, malformed input, byte offsets, and excessive nesting. These are
 syntax checks; they do not establish execution compatibility.
 
 The execution suite loads the unchanged service definitions and original test
-objects in independent Rust and Pharo runtimes. It compares 99 results and 25
+objects in independent Rust and Pharo runtimes. It compares 131 results and 29
 failures, covering local counter and inventory state/validation, dictionary copies,
 equal-key lookup, nil values, custom equality, sorting, reservation deduplication,
 out-of-stock retries, defensive copies, inheritance, class-side lookup,
 closures, nonlocal returns, `ensure:`, literal identity, mutable array iteration,
-and dynamic dispatch. Failures are compared as failures, not as equivalent
-exception classes/messages. Fourteen Rust runtime tests also verify cleanup after
+and dynamic dispatch. Typed handler cases also compare explicit exception names,
+messages, handler/cleanup traces, and the original service status branches.
+Unhandled failures are compared as failures, not as equivalent exception
+classes/messages. Fourteen Rust runtime tests also verify cleanup after
 errors, runtime reuse after limits, independent instances/scopes, and cyclic-result
 rejection. Seven additional collection/inventory Rust tests check explicit expected
-results, including stock and receipt preservation after rejected calls. Both local
-examples run in a CLI check with an empty environment and no executable search
+results, including stock and receipt preservation after rejected calls. Ten
+exception tests check handler selection, state cleanup and explicit expected
+service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (12 files, 4,842 spans and 130 declarations total).
+the lexical/parser comparisons (14 files, 5,132 spans and 149 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -220,5 +258,10 @@ The execution oracle uses the existing Pharo
 [`OpalCompiler`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/OpalCompiler-Core/OpalCompiler.class.st)
 API to evaluate only project-authored trusted test snippets. No third-party
 interpreter implementation or core-library implementation was copied or ported.
+
+The public [Pharo exception guide](https://github.com/pharo-open-documentation/pharo-wiki/blob/master/General/Exceptions.md)
+is a behavioral reference for signaling and handling. The runtime uses an original
+dynamic handler stack and explicit control-flow results; no exception implementation
+was copied. Differential tests establish the documented subset and cleanup order.
 
 See [ROADMAP.md](ROADMAP.md) for review order, compatibility status, and completion criteria.

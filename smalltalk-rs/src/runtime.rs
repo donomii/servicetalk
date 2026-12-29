@@ -1,6 +1,7 @@
 //! A single-threaded Smalltalk execution foundation. All objects/code/frames are
 //! owned by one runtime arena; garbage collection and service facilities follow.
 
+mod exceptions;
 mod primitives;
 
 use crate::parser::{self, Declaration, Expr, Literal, Message, Method, Sequence};
@@ -33,7 +34,10 @@ impl std::error::Error for RuntimeError {}
 #[derive(Debug)]
 enum Signal {
     Error(RuntimeError),
+    Unhandled(RuntimeError),
+    Abort(RuntimeError),
     Return(usize, Value),
+    Handled(usize, Value),
 }
 type Answer = Result<Value, Signal>;
 
@@ -81,6 +85,13 @@ struct Context {
     lexical_class: Option<(usize, bool)>,
 }
 
+struct Handler {
+    id: usize,
+    class: usize,
+    action: Value,
+    enabled: bool,
+}
+
 #[derive(Clone)]
 struct Code {
     arguments: Vec<String>,
@@ -119,6 +130,8 @@ pub struct Runtime {
     steps: usize,
     step_limit: usize,
     depth: usize,
+    handlers: Vec<Handler>,
+    next_handler: usize,
 }
 
 impl Default for Runtime {
@@ -146,6 +159,8 @@ impl Runtime {
             steps: 0,
             step_limit: 100_000,
             depth: 0,
+            handlers: Vec::new(),
+            next_handler: 0,
         };
         for (name, parent) in [
             ("ProtoObject", None),
@@ -164,7 +179,6 @@ impl Runtime {
             ("ByteArray", Some("Object")),
             ("BlockClosure", Some("Object")),
             ("Message", Some("Object")),
-            ("Error", Some("Object")),
         ] {
             let parent = parent.map(|name| runtime.globals[name]);
             runtime.add_class(name.into(), parent, Vec::new());
@@ -200,7 +214,9 @@ impl Runtime {
 
     fn tick(&mut self) -> Result<(), Signal> {
         if self.steps >= self.step_limit {
-            return Err(failure("Execution step limit exceeded"));
+            return Err(Signal::Abort(RuntimeError(
+                "Execution step limit exceeded".into(),
+            )));
         }
         self.steps += 1;
         Ok(())
@@ -208,8 +224,9 @@ impl Runtime {
 
     fn result<T>(answer: Result<T, Signal>) -> Result<T, RuntimeError> {
         answer.map_err(|signal| match signal {
-            Signal::Error(error) => error,
+            Signal::Error(error) | Signal::Unhandled(error) | Signal::Abort(error) => error,
             Signal::Return(_, _) => RuntimeError("BlockCannotReturn: inactive home".into()),
+            Signal::Handled(_, _) => RuntimeError("Inactive exception handler".into()),
         })
     }
 
@@ -443,12 +460,14 @@ impl Runtime {
     fn eval_node(&mut self, node: usize, context: &Context) -> Answer {
         self.tick()?;
         if self.depth >= 256 {
-            return Err(failure("Execution nesting limit exceeded"));
+            return Err(Signal::Abort(RuntimeError(
+                "Execution nesting limit exceeded".into(),
+            )));
         }
         self.depth += 1;
         let answer = self.eval_node_inner(node, context);
         self.depth -= 1;
-        answer
+        self.catch_fault(answer)
     }
 
     fn eval_node_inner(&mut self, node: usize, context: &Context) -> Answer {
@@ -615,6 +634,17 @@ impl Runtime {
     }
 
     fn send(
+        &mut self,
+        receiver: Value,
+        selector: &str,
+        arguments: Vec<Value>,
+        start: Option<(usize, bool)>,
+    ) -> Answer {
+        let answer = self.send_inner(receiver, selector, arguments, start);
+        self.catch_fault(answer)
+    }
+
+    fn send_inner(
         &mut self,
         receiver: Value,
         selector: &str,
