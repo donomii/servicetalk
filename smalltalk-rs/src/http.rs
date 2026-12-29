@@ -7,6 +7,8 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
+pub mod server;
+
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
 

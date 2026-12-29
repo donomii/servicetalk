@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Execute project Smalltalk files with ST_BACKEND=pharo (default) or rust."""
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+backend = os.environ.get('ST_BACKEND', 'pharo')
+if backend == 'rust':
+    binary = ROOT / 'smalltalk-rs/target/debug/smalltalk-rs'
+    if not binary.is_file():
+        sys.exit('run-st: build smalltalk-rs first: cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml')
+    command = [str(binary), 'st', *sys.argv[1:]]
+elif backend == 'pharo':
+    command = [str(ROOT / 'scripts/pharo'), 'st', '--quit', '--no-source', *sys.argv[1:]]
+else:
+    sys.exit('run-st: ST_BACKEND must be pharo or rust')
+os.execv(command[0], command)

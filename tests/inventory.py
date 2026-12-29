@@ -72,7 +72,7 @@ inventory := STRemoteObject at: 'http://127.0.0.1:{self.port}'.
 reservation := inventory reserve: 'notebook' quantity: 2 withId: 'order-1'.
 Stdio stdout nextPutAll: (STONJSON toString: reservation); lf; flush.
 """)
-        result = subprocess.run([str(ROOT / 'scripts/pharo'), 'st', '--quit', '--no-source',
+        result = subprocess.run([str(ROOT / 'scripts/run-st'),
                                  str(ROOT / 'src/ServiceTalk.st'), str(script)],
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)

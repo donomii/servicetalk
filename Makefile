@@ -1,4 +1,4 @@
-.PHONY: setup demo cluster test test-rust
+.PHONY: setup demo cluster test test-rust test-rust-server
 CARGO ?= cargo
 setup:
 	./scripts/setup
@@ -27,3 +27,12 @@ test-rust:
 	python3 tests/rust_http.py
 	python3 tests/rust_dispatch.py
 	python3 tests/rust_processes.py
+
+test-rust-server:
+	$(CARGO) build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
+	python3 tests/rust_server.py
+	ST_BACKEND=rust python3 tests/integration.py
+	ST_BACKEND=rust python3 tests/cluster.py
+	ST_BACKEND=rust python3 tests/inventory.py
+	ST_BACKEND=rust python3 tests/orders.py
+	ST_BACKEND=rust python3 tests/admission.py

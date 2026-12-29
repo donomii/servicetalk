@@ -221,6 +221,18 @@ impl Runtime {
     }
 
     fn fork_process(&mut self, block: Value, priority: i64) -> Answer {
+        // Completed host threads must be joined during a long-running server,
+        // even though Smalltalk process records remain in the arena until GC.
+        let finished: Vec<_> = {
+            let mut state = self.scheduler.state.lock().unwrap();
+            state
+                .handles
+                .extract_if(.., |handle| handle.is_finished())
+                .collect()
+        };
+        for handle in finished {
+            let _ = handle.join();
+        }
         if !(1..=80).contains(&priority) {
             return Err(failure("Process priority must be 1..80"));
         }
@@ -392,6 +404,7 @@ impl Runtime {
                         self.scheduler.state.lock().unwrap().wake(*next);
                     }
                 }
+                self.steps = 0; // A dequeued work item is a new process turn.
                 return Ok(value);
             }
             if !waiters.contains(&self.process) {
@@ -543,6 +556,15 @@ impl Drop for Runtime {
     fn drop(&mut self) {
         if !self.root {
             return;
+        }
+        // Stop native listeners/readers before waiting for their interpreter
+        // processes. Arena retention must not keep OS resources open forever.
+        for object in &self.heap.objects {
+            match object {
+                Object::HttpListener(listener) => listener.close(),
+                Object::HttpConnection(connection) => connection.close(),
+                _ => {}
+            }
         }
         let handles = {
             let mut state = self.scheduler.state.lock().unwrap();

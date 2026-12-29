@@ -1,4 +1,4 @@
-"""Exercise real HTTP and separate Pharo VMs, using only Python's standard library."""
+"""Exercise real HTTP and separate Smalltalk runtimes using Python's standard library."""
 import concurrent.futures
 import json
 from pathlib import Path

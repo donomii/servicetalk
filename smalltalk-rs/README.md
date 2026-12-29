@@ -6,13 +6,12 @@ projects, parser generators, HTTP frameworks, or JSON packages. The existing
 Smalltalk service programs remain the application; Rust will implement the
 language, object model, and runtime facilities they need.
 
-**Current stage: execution, JSON, HTTP client, request dispatch and service mailbox.**
-It runs the original counter/inventory locally and the original remote proxy,
-facade and in-memory order methods against Pharo peers. The unchanged request
-router and dispatcher execute, and the original mailbox/admission code runs with
-Smalltalk processes and synchronization. Inbound socket services and persistence
-are still pending. The Pharo commands
-remain the runnable cluster implementation during migration. Pharo is a
+**Current stage: both in-memory HTTP demo clusters run independently on Rust.**
+The unchanged service, proxy, counter/facade and inventory/orders classes execute
+with an original HTTP listener/client, JSON, Smalltalk processes and mailbox
+admission. Existing serve/client scripts and configurations select Rust with
+`ST_BACKEND=rust`; the default backend remains Pharo. Journal persistence and full
+language/runtime parity are still pending. Pharo is a
 development comparison oracle, not linked to or invoked by the Rust binary.
 Its vendored history and notices remain intact.
 
@@ -223,10 +222,10 @@ encodings, malformed framing and truncated bodies fail explicitly. The runtime
 JSON client requires a UTF-8 body; the public `http::post` API returns body bytes.
 
 DNS hostnames, TLS, proxies/authentication, redirects/retries, compression,
-connection reuse, arbitrary Zinc APIs and the HTTP server are unsupported.
+connection reuse and arbitrary Zinc APIs are unsupported.
 These are development transport limits and a documented subset, not a complete
-HTTP framework. Server wire integration and journal I/O remain separate
-migration stages. Successful placement/lookup/repeat/recover and retained pending
+HTTP framework. Journal I/O remains a separate migration stage.
+Successful placement/lookup/repeat/recover and retained pending
 intent are tested locally on Rust with a Pharo inventory peer. Array filtering
 now also enables the unchanged pending-order listing in local compatibility tests.
 
@@ -338,10 +337,14 @@ This is a bounded process subset: priorities 1..80, 128 live processes including
 the embedding process, 8 MiB host stacks, queues up to 1,000,000 items, and integer
 timeouts 0..300,000 ms. Negative timeouts are rejected, rather than Pharo's clamp.
 The default 100,000-step budget applies per external call or blocked-process turn;
-ordinary yields do not reset it. Limits can prevent ensured Smalltalk cleanup.
+ordinary yields do not reset it. Dequeuing a work item or accepting a request also
+starts a fresh turn, so a server is not limited by its lifetime request count.
+Limits can prevent ensured Smalltalk cleanup.
 Process records/heap allocations are retained until runtime drop; GC, general
 suspend/resume, priority mutation, copying scheduler resources and the broader
 process API remain pending; resource copies fail explicitly.
+Completed host threads are joined as new processes are started, so their OS
+stacks do not accumulate until runtime drop.
 Background work requires a driven interpreter, not an idle embedding handle.
 Dropping the root cancels and joins its workers; shutdown rejects cleanup that
 would block again. Native HTTP cancellation waits for its existing I/O deadline
@@ -352,6 +355,90 @@ Public behavioral API references are the preserved upstream
 [`Process`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Kernel/Process.class.st),
 [`ProcessorScheduler`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Kernel/ProcessorScheduler.class.st)
 and [`SharedQueue`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Collections-Sequenceable/SharedQueue.class.st).
+
+## Inbound HTTP and Rust clusters
+
+Build once, then select the Rust backend for the existing launchers and both
+Smalltalk clients. The demo chooses free ports and cleans up its services:
+
+```sh
+cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
+ST_BACKEND=rust ./scripts/demo
+ST_BACKEND=rust ./scripts/demo --shop
+ST_BACKEND=rust ./scripts/cluster cluster.json
+ST_BACKEND=rust ./scripts/cluster examples/shop.json
+```
+
+The default backend remains Pharo; `ST_BACKEND=pharo` selects it explicitly.
+`scripts/run-st` centralizes backend selection, and `scripts/serve` rejects Rust
+`ST_DATA_DIR`/persistent configurations before creating or locking a directory.
+The launchers are existing Python/shell tooling. The Rust runtime itself starts
+no other program and requires neither Python nor Pharo; for example:
+
+```sh
+ST_ROLE=counter ST_PORT=19081 ./smalltalk-rs/target/debug/smalltalk-rs st src/ServiceTalk.st scripts/serve.st
+# In a second terminal:
+ST_ROLE=facade ST_PORT=19082 ST_PEER=http://127.0.0.1:19081 ./smalltalk-rs/target/debug/smalltalk-rs st src/ServiceTalk.st scripts/serve.st
+# In a third terminal:
+ST_URL=http://127.0.0.1:19082 ./smalltalk-rs/target/debug/smalltalk-rs st src/ServiceTalk.st scripts/client.st
+```
+
+`st FILE...` executes file-ins for their effects without printing a return value.
+The original `serve.st`, `client.st`, `shop-client.st` and `src/ServiceTalk.st` are
+unchanged. Original embedded Smalltalk implements the required `ZnServer`
+configuration, acceptor/handler processes, delegates and stop. Rust supplies
+bounded socket I/O and framing; application routing, exports, status selection,
+message invocation, the 32-slot mailbox and all domain behavior remain Smalltalk.
+The required host subset adds decimal-string `asInteger`, `caseOf:otherwise:`,
+dictionary `at:ifPresent:`, environment snapshots, stdout, file existence and
+bounded delays. It does not implement file writes or journal persistence.
+
+The listener binds only IPv4 loopback. It accepts HTTP/1.0 or 1.1 origin-form
+requests, content-length or chunked bodies, and UTF-8 data. Each connection serves
+one request and returns JSON with `Connection: close`. HEAD suppresses the body;
+204/304 responses omit both body and Content-Length. HTTP/1.1 requires one Host
+header. Duplicate/invalid lengths, ambiguous framing, folded/malformed headers,
+invalid UTF-8, unsupported encodings and malformed/truncated chunks fail before
+dispatch. There are 16 KiB of header/trailer allowance, 8192-byte request targets,
+4 MiB transport bodies and at most 64 concurrent sockets. The original service
+separately retains its 4096-character body limit. A full socket cap closes excess
+connections; the distinct 32-slot service cap returns the existing 503 JSON error.
+One two-second deadline covers accepted request headers/body, and a separate
+two-second deadline bounds response writes after application work finishes.
+
+Socket waits release heap ownership. Explicit stop and runtime drop close
+listeners and accepted sockets before joining process cleanup. Closed sockets
+release descriptors immediately even while their arena handles remain retained.
+Ten Rust tests cover framing, byte lengths, HEAD/bodyless responses, one-deadline
+slow reads, malformed input, resource capacity, start failure, stop and drop.
+The live suite includes 350 sequential requests with bounded descriptor/thread
+counts, 64 incomplete readers plus excess rejection/recovery, Unicode limits,
+startup errors, pure Rust scripts with unusable PATH, and mixed Pharo/Rust peers
+in both directions. Both complete in-memory demos pass on each backend.
+
+Run the original nonpersistent wire suites against Rust:
+
+```sh
+make test-rust-server CARGO=cargo
+# Optional independent Pharo peers (requires the reference runtime):
+ST_MIXED_TESTS=1 python3 tests/rust_server.py
+```
+
+The target runs seven focused Rust-only live tests (one mixed-peer case is skipped
+by default) plus all 35 existing integration/configuration/inventory/orders/
+admission tests. All 50 original tests, including persistence, still pass on the
+default Pharo backend. Persistence tests cannot yet be claimed for Rust.
+SIGINT/SIGTERM use normal OS process termination; the existing supervisor cleans
+up its child processes. This increment does not add a Rust-native supervisor or
+signal handler. TLS, keep-alive/pipelining, Expect/100-continue, compression,
+absolute-form/proxy targets, general URL normalization, full Zinc APIs and
+arbitrary filesystem/stream APIs remain unsupported. The runtime still retains
+arena/process records and has the documented numeric/language limits.
+
+Behavioral references are public [HTTP/1.1 framing](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3),
+[HTTP content lengths](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.6),
+and the preserved [`ZnServer` API](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnServer.class.st).
+The code is original and no reference implementation or specification code was copied.
 
 The original execution layer compiles syntax trees to internal node/code indices
 and interprets actual Smalltalk messages. It supports declared instance fields,
@@ -475,7 +562,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (19 files, 6,257 spans and 225 declarations total).
+the lexical/parser comparisons (19 files, 6,812 spans and 255 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -501,7 +588,9 @@ semantics and pending-order defensive copies. The separate dispatcher suite
 compares 78 scenarios with explicit expectations and independent Pharo objects;
 it replaces only the mailbox handoff and opens no listener.
 Sixteen process tests and eighteen differential process/mailbox scenarios are
-described above. There are 97 Rust tests in total. Pharo remains comparison tooling/peer only.
+described above. Ten additional HTTP server tests bring the total to 107 Rust
+tests. The separate Rust server target reuses the 35 nonpersistent wire tests.
+Pharo remains comparison tooling/peer only for Rust execution.
 
 The oracle calls the existing Pharo
 [`OCScanner scanTokens:` API](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/AST-Core/OCScanner.class.st); no scanner

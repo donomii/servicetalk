@@ -144,6 +144,12 @@ impl Runtime {
         if let Some(answer) = self.process_primitive(&receiver, selector, arguments) {
             return Some(answer);
         }
+        if let Some(answer) = self.server_primitive(&receiver, selector, arguments) {
+            return Some(answer);
+        }
+        if let Some(answer) = self.host_primitive(&receiver, selector, arguments) {
+            return Some(answer);
+        }
         // Returning None lets normal doesNotUnderstand: dispatch handle the send.
         macro_rules! answer {
             ($body:block) => {
@@ -250,7 +256,12 @@ impl Runtime {
                 arity(arguments, 0)?;
                 if let Value::Reference(id) = receiver {
                     let object = match self.heap.objects[id].clone() {
-                        Object::Process(_) | Object::Semaphore { .. } | Object::Queue { .. } => {
+                        Object::Process(_)
+                        | Object::Semaphore { .. }
+                        | Object::Queue { .. }
+                        | Object::HttpListener(_)
+                        | Object::HttpConnection(_)
+                        | Object::Stdout => {
                             return Err(failure("Copying scheduler resources is unsupported"));
                         }
                         Object::Array(values, _) => Object::Array(values, false),

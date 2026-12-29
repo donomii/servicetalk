@@ -24,7 +24,7 @@ class AdmissionTests(unittest.TestCase):
         self.inventory = free_port()
         environment = dict(os.environ, ST_TEST_PORT=str(self.inventory), ST_TEST_GATE=str(self.gate))
         environment.pop('ST_DATA_DIR', None)
-        self.start(self.inventory, [str(ROOT / 'scripts/pharo'), 'st', '--no-source',
+        self.start(self.inventory, [str(ROOT / 'scripts/run-st'),
                                    str(ROOT / 'src/ServiceTalk.st'),
                                    str(ROOT / 'tests/fixtures/admission.st')], environment)
         self.orders = free_port()

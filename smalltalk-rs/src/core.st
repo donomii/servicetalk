@@ -43,6 +43,144 @@ Object subclass: #STONJSON
     classVariableNames: ''
     package: 'Smalltalk-RS-Core'!
 
+Object subclass: #STHost
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #SmalltalkImage
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #OSPlatform
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #Stdio
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #STOutput
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #FileReference
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #Delay
+    instanceVariableNames: 'milliseconds'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
+!SmalltalkImage methodsFor: 'host'!
+os
+    ^ OSPlatform new
+! !
+!OSPlatform methodsFor: 'host'!
+environment
+    ^ STHost environment
+! !
+!Stdio class methodsFor: 'host'!
+stdout
+    ^ STHost stdout
+! !
+!String methodsFor: 'host conversion'!
+asInteger
+    ^ STHost integer: self
+!
+asFileReference
+    ^ STHost fileReference: self
+! !
+!Delay class methodsFor: 'creation'!
+forMilliseconds: amount
+    ^ self new milliseconds: amount
+! !
+!Delay methodsFor: 'waiting'!
+milliseconds: amount
+    milliseconds := amount
+!
+wait
+    STHost sleepMilliseconds: milliseconds
+! !
+
+Object subclass: #STHttpListener
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #STHttpConnection
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #ZnServer
+    instanceVariableNames: 'port maximum delegate transport acceptor handlers running'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
+!ZnServer class methodsFor: 'creation'!
+on: number
+    ^ self new port: number
+! !
+!ZnServer methodsFor: 'configuration'!
+initialize
+    super initialize.
+    maximum := 64.
+    running := false
+!
+port: number
+    port := number
+!
+bindingAddress: bytes
+    bytes = #[127 0 0 1] ifFalse: [ self error: 'Only IPv4 loopback binding is supported' ]
+!
+maximumNumberOfConcurrentConnections: count
+    (count isInteger and: [ count between: 1 and: 64 ])
+        ifFalse: [ self error: 'Connection limit must be 1..64' ].
+    maximum := count
+!
+delegate: object
+    delegate := object
+! !
+!ZnServer methodsFor: 'lifecycle'!
+start
+    running ifTrue: [ ^ self ].
+    [
+        transport := STHttpTransport listenOn: port maximum: maximum.
+        handlers := Array new: maximum.
+        running := true.
+        acceptor := [ [ running ] whileTrue: [
+            | connection slot |
+            connection := transport accept.
+            connection ifNotNil: [
+                slot := self freeHandlerSlot.
+                slot ifNil: [ connection close ] ifNotNil: [
+                    handlers at: slot put: ([ self serveConnection: connection ]
+                        forkAt: Processor userSchedulingPriority) ] ] ] ]
+            forkAt: Processor userBackgroundPriority
+    ] on: Error do: [ :error | self stop. error pass ]
+!
+stop
+    running := false.
+    transport ifNotNil: [ transport close ].
+    acceptor ifNotNil: [ acceptor terminate. acceptor := nil ].
+    handlers ifNotNil: [
+        handlers do: [ :process | process ifNotNil: [ process terminate ] ].
+        handlers := nil ]
+!
+freeHandlerSlot
+    1 to: handlers size do: [ :index |
+        ((handlers at: index) isNil or: [ (handlers at: index) isTerminated ])
+            ifTrue: [ ^ index ] ].
+    ^ nil
+!
+serveConnection: connection
+    [
+        [ | request |
+          request := connection request.
+          request ifNotNil: [ connection respond: (delegate handleRequest: request) ] ]
+            on: Error do: [ :error | [ connection fail ] on: Error do: [ :ignored | nil ] ]
+    ] ensure: [ connection close ]
+! !
+
 Object subclass: #STHttpTransport
     instanceVariableNames: ''
     classVariableNames: ''
@@ -264,6 +402,10 @@ Object subclass: #Dictionary
     package: 'Smalltalk-RS-Core'!
 
 !Object methodsFor: 'associations'!
+caseOf: choices otherwise: absent
+    choices do: [ :choice | (choice key value = self) ifTrue: [ ^ choice value value ] ].
+    ^ absent value
+!
 -> aValue
     ^ Association new key: self value: aValue
 !
@@ -332,6 +474,9 @@ at: aKey put: aValue
 includesKey: aKey
     self at: aKey ifAbsent: [ ^ false ].
     ^ true
+!
+at: aKey ifPresent: present
+    ^ present value: (self at: aKey ifAbsent: [ ^ nil ])
 !
 size
     ^ entries size
