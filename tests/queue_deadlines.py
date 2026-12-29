@@ -41,6 +41,11 @@ class QueueDeadlineTests(unittest.TestCase):
                 self.assertEqual(replies, [(503, {'error':
                     'Queue wait expired; message not executed; retry later'})] * 31)
                 self.assertFalse(active.done(), 'running invocation must not expire')
+                records = [json.loads(line) for line in (self.path / f'{self.inventory}.log').read_text().splitlines()
+                           if line.startswith('{')]
+                expired_ids = {r['requestId'] for r in records if r['event'] == 'message.reply' and r['status'] == 503}
+                self.assertEqual(len(expired_ids), 31)
+                self.assertFalse(expired_ids & {r['requestId'] for r in records if r['event'] == 'message.started'})
                 self.assertEqual(self.outstanding(), 32, 'tombstones still occupy bounded slots')
                 for _ in range(8):
                     self.assertEqual(send(self.inventory, 'catalog'),

@@ -35,7 +35,8 @@ run; split the milestones below into smaller changes as needed.
 7. **Inspection and diagnostics.** Service identity, dependency readiness, request
    correlation, and useful logs make a cross-service request understandable.
    Read-only `/status` now exposes configured identity, mailbox usage and bounded
-   direct-dependency health on both runtimes; request correlation/logging remains.
+   direct-dependency health on both runtimes. Optional request IDs now propagate
+   through proxy calls with structured stderr records; milestone complete.
 8. **Complete runnable example.** Document and automate the acceptance scenario
    below, including clean startup, shutdown, restart, and failure recovery.
 
@@ -173,3 +174,16 @@ of production readiness or unlimited future feature work.
   21 focused/mixed cases, both demos on each backend and preserved history pass.
   No new runtime primitive, dependency, external reference or persisted format.
   Next: request correlation/useful logs and final documented acceptance.
+
+- **2026-12-30:** Added optional requestId validation/forwarding and structured
+  stderr events in shared Smalltalk, connecting incoming messages to downstream
+  calls without changing business arguments/responses or persisted records.
+  Caller context is explicitly handed to the worker using a generic original
+  Rust dynamic-binding subset; byte-array stdio preserves complete UTF-8 records.
+  Five shared HTTP cases, both mixed-runtime directions, concurrency/failure/ID
+  boundary tests and an expiry log audit cover behavior without logging payloads.
+  Validation: 129 Rust tests, nine compatibility suites, 62 shared wire cases on
+  each backend, the additional mixed correlation case, 21 focused/mixed cases,
+  both demos on both backends and preserved history pass. Public API references
+  and existing MIT notices are in UPSTREAM.md; no third-party dependency or
+  copied implementation was added. Next: final documented acceptance checks.

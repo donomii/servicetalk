@@ -75,3 +75,16 @@ and its
 These sources are already vendored with their original license notices; no
 additional implementation is copied. Behavior is tested with the pinned Pharo 13
 runtime, including mailbox saturation and receiver failure.
+
+## Dynamic binding API reference
+
+The original Rust runtime supports the class-side `DynamicVariable value` and
+`value:during:` API used by shared request context. Public reference declarations:
+[DynamicVariable](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Kernel/DynamicVariable.class.st)
+and [ProcessSpecificVariable](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Kernel/ProcessSpecificVariable.class.st),
+under the preserved Pharo MIT notices. Only the API/behavior is referenced; no
+implementation is copied. Rust uses an original per-interpreter-process class-keyed
+map, and comparison tests use Pharo's independent implementation. The supported
+subset has nil defaults, nested bindings and no inheritance on fork; general
+process-specific-variable instances, default hooks and inheritable overrides
+are outside this runtime's current API.

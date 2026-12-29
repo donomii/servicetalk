@@ -195,3 +195,37 @@ fn environment_overrides_are_image_local_shared_with_processes_and_leave_os_unch
     assert_eq!(first.json_stringify(&value).unwrap(), "\"first\"");
     assert_eq!(std::env::var_os(name), before);
 }
+
+#[test]
+fn dynamic_bindings_are_nested_per_class_and_restore_after_errors_and_returns() {
+    let mut runtime = Runtime::new();
+    runtime
+        .load_file(include_str!("../../src/ServiceTalk.st"))
+        .unwrap();
+    runtime
+        .load_file(include_str!("../../tests/fixtures/mailbox.st"))
+        .unwrap();
+    let result = runtime.eval("STRequestContext value: 1 during: [ [ STRequestContext value: 2 during: [ self error: 'test' ] ] on: Error do: [ :e | STRequestContext value ] ]").unwrap();
+    assert_eq!(runtime.json_stringify(&result).unwrap(), "2");
+    let result = runtime
+        .eval("STRequestContext value: 3 during: [ ^ 9 ]")
+        .unwrap();
+    assert_eq!(runtime.json_stringify(&result).unwrap(), "9");
+    let result = runtime
+        .eval("{STRequestContext value. STOtherRequestContext value}")
+        .unwrap();
+    assert_eq!(runtime.json_stringify(&result).unwrap(), "[null,null]");
+    let result = runtime.eval("STRequestContext value: 4 during: [ STOtherRequestContext value: 5 during: [ {STRequestContext value. STOtherRequestContext value} ] ]").unwrap();
+    assert_eq!(runtime.json_stringify(&result).unwrap(), "[4,5]");
+    assert!(runtime
+        .eval("STRequestContext value: 7 during: [ [ true ] whileTrue: [ 1 ] ]")
+        .is_err());
+    let result = runtime.eval("STRequestContext value").unwrap();
+    assert_eq!(runtime.json_stringify(&result).unwrap(), "null");
+}
+
+#[test]
+fn dynamic_bindings_are_not_inherited_and_child_cleanup_cannot_change_parent() {
+    agrees("| done child parent | done := Semaphore new. parent := STRequestContext value: 7 during: [ [ child := STRequestContext value. STRequestContext value: 8 during: [ Processor yield ]. done signal ] fork. done wait. STRequestContext value ]. {parent. child. STRequestContext value}", "[7,null,null]");
+    agrees("| child after | child := [ [ STRequestContext value: 7 during: [ Semaphore new wait ] ] ensure: [ after := STRequestContext value ] ] forkAt: 50. child terminate. {after. STRequestContext value}", "[null,null]");
+}

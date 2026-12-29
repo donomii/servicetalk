@@ -169,6 +169,7 @@ pub struct Runtime {
     depth: usize,
     handlers: Vec<Handler>,
     next_handler: usize,
+    dynamic_values: HashMap<usize, Value>,
 }
 
 impl Default for Runtime {
@@ -203,6 +204,7 @@ impl Runtime {
             depth: 0,
             handlers: Vec::new(),
             next_handler: 0,
+            dynamic_values: HashMap::new(),
         };
         for (name, parent) in [
             ("ProtoObject", None),

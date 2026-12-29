@@ -1,5 +1,10 @@
 "Original smalltalk-rs core subset. No third-party implementation is embedded.
  Dictionary uses linear association lookup; iteration order is not a contract."
+Object subclass: #DynamicVariable
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
 Object subclass: #Process
     instanceVariableNames: ''
     classVariableNames: ''
@@ -93,6 +98,12 @@ asInteger
 !
 asFileReference
     ^ STHost fileReference: self
+! !
+
+!String class methodsFor: 'formatting'!
+lf
+    ^ '
+'
 ! !
 
 Object subclass: #File

@@ -24,6 +24,22 @@ def main():
     services = ROOT / 'src/ServiceTalk.st'
     fixture = ROOT / 'tests/fixtures/mailbox.st'
     cases = [
+        ('dynamic bindings nest and isolate variables', '| inside after | '
+         'inside := STRequestContext value: 1 during: [ STRequestContext value: 2 during: [ '
+         'STOtherRequestContext value: 3 during: [ {STRequestContext value. STOtherRequestContext value} ] ] ]. '
+         'after := STRequestContext value. {inside. after. STOtherRequestContext value}', [[2, 3], None, None]),
+        ('dynamic error cleanup', '| result | result := STRequestContext value: 1 during: [ '
+         "[ STRequestContext value: 2 during: [ Error signal: 'test' ] ] on: Error do: [ :e | STRequestContext value ] ]. "
+         '{result. STRequestContext value}', [2, None]),
+        ('fork does not inherit dynamic bindings', '| child done parent | done := Semaphore new. '
+         'parent := STRequestContext value: 7 during: [ [ child := STRequestContext value. done signal ] fork. '
+         'done wait. STRequestContext value ]. {parent. child. STRequestContext value}', [7, None, None]),
+        ('termination restores dynamic binding before outer ensure', '| process after | '
+         "process := [ [ STRequestContext value: 'child' during: [ Semaphore new wait ] ] "
+         'ensure: [ after := STRequestContext value ] ] forkAt: 50. process terminate. '
+         '{after. STRequestContext value. process isTerminated}', [None, None, True]),
+        ('nonlocal return from dynamic binding', 'STRequestContext value: 7 during: [ ^ 9 ]', 9),
+        ('oracle binding cleared after nonlocal return', 'STRequestContext value', None),
         ('priorities', '{Processor activePriority. Processor userBackgroundPriority. Processor userSchedulingPriority}', [40, 30, 40]),
         ('counted signals and timeout', '| sem | sem := Semaphore new. sem signal; signal. '
          '{sem waitTimeoutMilliseconds: 10. sem waitTimeoutMilliseconds: 10. sem waitTimeoutMilliseconds: 5}', [False, False, True]),

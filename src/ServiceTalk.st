@@ -16,7 +16,7 @@ ProtoObject subclass: #STRemoteObject
     package: 'ServiceTalk'!
 
 Object subclass: #STService
-    instanceVariableNames: 'receiver selectors server mailbox worker admission outstanding identity dependency'
+    instanceVariableNames: 'receiver selectors server mailbox worker admission outstanding identity dependency requestSequence requestPrefix'
     classVariableNames: ''
     package: 'ServiceTalk'!
 
@@ -45,6 +45,16 @@ Object subclass: #STJournal
     classVariableNames: ''
     package: 'ServiceTalk'!
 
+DynamicVariable subclass: #STRequestContext
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'ServiceTalk'!
+
+Object subclass: #STDiagnostics
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'ServiceTalk'!
+
 !STRemoteObject class methodsFor: 'instance creation'!
 at: aUrl
     ^ self new endpoint: aUrl
@@ -60,9 +70,12 @@ doesNotUnderstand: aMessage
     ^ self send: aMessage selector withArguments: aMessage arguments
 !
 send: aSelector withArguments: arguments
-    | client reply payload |
+    | client reply payload context status |
     payload := Dictionary newFrom: {
         'selector' -> aSelector asString. 'arguments' -> arguments }.
+    context := STRequestContext value.
+    context ifNotNil: [ payload at: 'requestId' put: (context at: 'requestId') ].
+    status := 0.
     client := ZnClient new
         url: endpoint , '/messages';
         timeout: 2;
@@ -71,14 +84,18 @@ send: aSelector withArguments: arguments
         entity: (ZnEntity json: (STONJSON toString: payload));
         yourself.
     [
+        STDiagnostics event: 'remote.started' selector: aSelector peer: endpoint status: 0.
         [ client post ]
             on: Error
             do: [ :error | STRemoteError signal: error messageText ].
+        status := client response code.
         reply := STONJSON fromString: client contents.
         client response code = 200 ifFalse: [
             STRemoteError signal: (reply at: 'error') ].
         ^ reply at: 'result'
-    ] ensure: [ client close ]
+    ] ensure: [
+        client close.
+        STDiagnostics event: 'remote.finished' selector: aSelector peer: endpoint status: status ]
 ! !
 
 !STService class methodsFor: 'instance creation'!
@@ -94,6 +111,8 @@ receiver: anObject exports: exportedSelectors
     receiver := anObject.
     selectors := exportedSelectors.
     identity := Dictionary newFrom: { 'name' -> 'service'. 'role' -> 'custom'. 'url' -> nil }.
+    requestSequence := 0.
+    requestPrefix := 'local-'.
     dependency := nil
 !
 identifyAs: name role: role dependency: peerUrl
@@ -101,6 +120,7 @@ identifyAs: name role: role dependency: peerUrl
     dependency := peerUrl
 !
 startOn: port
+    requestPrefix := 'local-' , port asString , '-'.
     identity at: 'url' put: 'http://127.0.0.1:' , port asString.
     mailbox := SharedQueue new.
     admission := Semaphore forMutualExclusion.
@@ -148,7 +168,7 @@ capabilities
                 'selector' -> selector asString. 'arity' -> selector numArgs } ]) }
 !
 dispatch: message
-    | name arguments selector |
+    | name arguments selector requestId context response |
     (message isKindOf: Dictionary) ifFalse: [
         ^ self error: 'Expected a JSON object' status: 400 ].
     name := message at: 'selector' ifAbsent: [ nil ].
@@ -159,10 +179,20 @@ dispatch: message
         ifNone: [ ^ self error: 'Message not exported' status: 404 ].
     selector numArgs = arguments size ifFalse: [
         ^ self error: 'Wrong argument count' status: 400 ].
-    ^ self enqueue: selector arguments: arguments
+    requestId := message at: 'requestId' ifAbsent: [ self nextRequestId ].
+    (STDiagnostics validRequestId: requestId) ifFalse: [
+        ^ self error: 'requestId must be 1..64 ASCII letters, digits, dots, underscores or hyphens' status: 400 ].
+    context := identity copy.
+    context at: 'requestId' put: requestId.
+    ^ STRequestContext value: context during: [
+        STDiagnostics event: 'message.received' selector: selector peer: nil status: 0.
+        response := self enqueue: selector arguments: arguments.
+        STDiagnostics event: 'message.reply' selector: selector peer: nil status: response code.
+        response ]
 !
 enqueue: selector arguments: arguments
-    | done response state cancelled |
+    | done response state cancelled context |
+    context := STRequestContext value.
     done := Semaphore new.
     state := #queued.
     (admission critical: [
@@ -175,7 +205,10 @@ enqueue: selector arguments: arguments
                         state = #queued
                             ifTrue: [ state := #running. true ]
                             ifFalse: [ false ] ]) ifTrue: [
-                                response := self invoke: selector arguments: arguments ] ]
+                                STRequestContext value: context during: [
+                                    STDiagnostics event: 'message.started' selector: selector peer: nil status: 0.
+                                    response := self invoke: selector arguments: arguments.
+                                    STDiagnostics event: 'message.finished' selector: selector peer: nil status: response code ] ] ]
                         ensure: [
                             admission critical: [
                                 state := #finished.
@@ -197,6 +230,11 @@ queueWaitMilliseconds
     "Only queued work can expire. Running work retains its slot until completion."
     ^ 1000
 !
+nextRequestId
+    | next |
+    next := [ requestSequence := requestSequence + 1. requestSequence ].
+    ^ requestPrefix , (admission isNil ifTrue: [ next value ] ifFalse: [ admission critical: next ]) asString
+!
 invoke: selector arguments: arguments
     ^ [
         [ [ self json: (Dictionary newFrom: {
@@ -215,6 +253,31 @@ json: object status: code
 !
 error: text status: code
     ^ self json: (Dictionary newFrom: { 'error' -> text }) status: code
+! !
+
+!STDiagnostics class methodsFor: 'correlation'!
+validRequestId: value
+    | character |
+    (value isString and: [ value size between: 1 and: 64 ]) ifFalse: [ ^ false ].
+    1 to: value size do: [ :index |
+        character := (value at: index) asString.
+        ((character >= 'a' and: [ character <= 'z' ]) or: [
+            (character >= 'A' and: [ character <= 'Z' ]) or: [
+                (character >= '0' and: [ character <= '9' ]) or: [
+                    #('.' '_' '-') includes: character ] ] ]) ifFalse: [ ^ false ] ].
+    ^ true
+!
+event: event selector: selector peer: peer status: status
+    | context record |
+    context := STRequestContext value.
+    context ifNil: [ ^ self ].
+    [
+        record := Dictionary newFrom: {
+            'event' -> event. 'requestId' -> (context at: 'requestId').
+            'service' -> (context at: 'name'). 'url' -> (context at: 'url').
+            'selector' -> selector asString. 'peer' -> peer. 'status' -> status }.
+        Stdio stderr nextPutAll: ((STONJSON toString: record) , String lf) utf8Encoded; flush
+    ] on: Error do: [ :error | nil ]
 ! !
 
 !STService methodsFor: 'inspection'!
