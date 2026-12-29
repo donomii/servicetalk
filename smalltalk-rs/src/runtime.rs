@@ -152,6 +152,7 @@ struct Heap {
     nodes: Vec<Node>,
     next_home: usize,
     global_values: HashMap<String, Value>,
+    host_environment: HashMap<String, String>,
 }
 
 pub struct Runtime {
@@ -177,6 +178,12 @@ impl Default for Runtime {
 }
 
 impl Runtime {
+    /// Override one variable in this image's environment snapshot without
+    /// changing the OS environment or another runtime. Shared by its processes.
+    pub fn set_environment_variable(&mut self, name: &str, value: &str) {
+        self.heap.host_environment.insert(name.into(), value.into());
+    }
+
     pub fn new() -> Self {
         Self::with_step_limit(100_000)
     }

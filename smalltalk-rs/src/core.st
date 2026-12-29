@@ -289,6 +289,10 @@ entity: anEntity
 ! !
 
 !ZnClient methodsFor: 'requests'!
+get
+    response := STHttpTransport get: url timeout: timeout.
+    ^ response contents
+!
 post
     response := STHttpTransport post: url body: entity contents timeout: timeout.
     ^ response contents

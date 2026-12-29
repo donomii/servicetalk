@@ -1,4 +1,4 @@
-//! Original bounded HTTP/1.x JSON POST client and origin-form path decoder.
+//! Original bounded HTTP/1.x JSON POST/GET client and origin-form path decoder.
 //! Socket I/O uses std::net. Behavioral references:
 //! RFC 9110 / RFC 9112. No third-party implementation is embedded or invoked.
 
@@ -308,6 +308,15 @@ fn field(line: &str) -> Result<(&str, &str), Error> {
 /// One JSON POST, one connection, no retries, redirects, TLS or subprocesses.
 /// The deadline covers connect/write/read; numeric hosts avoid unbounded DNS.
 pub fn post(url: &str, body: &[u8], timeout: Duration) -> Result<Response, Error> {
+    request(url, body, timeout, false)
+}
+
+/// One bounded GET using the same response framing/deadline rules as POST.
+pub fn get(url: &str, timeout: Duration) -> Result<Response, Error> {
+    request(url, &[], timeout, true)
+}
+
+fn request(url: &str, body: &[u8], timeout: Duration, get: bool) -> Result<Response, Error> {
     let url = Url::parse(url)?;
     if body.len() > MAX_BODY_BYTES {
         return Err(error("HTTP request body limit exceeded"));
@@ -325,7 +334,8 @@ pub fn post(url: &str, body: &[u8], timeout: Duration) -> Result<Response, Error
         buffer: Vec::new(),
         offset: 0,
     };
-    let headers = format!("POST {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", url.target, url.authority, body.len());
+    let method = if get { "GET" } else { "POST" };
+    let headers = format!("{method} {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", url.target, url.authority, body.len());
     connection.write(headers.as_bytes())?;
     connection.write(body)?;
     let mut header_budget = MAX_HEADER_BYTES;

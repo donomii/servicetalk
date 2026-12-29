@@ -295,3 +295,26 @@ fn original_proxy_wraps_invalid_utf8_as_remote_error_and_options_fail_explicitly
     assert!(runtime.eval("ZnClient new followRedirects: true").is_err());
     assert!(runtime.eval("ZnClient new numberOfRetries: 1").is_err());
 }
+
+#[test]
+fn get_uses_the_existing_bounded_response_parser_and_smalltalk_client_protocol() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        for _ in 0..2 {
+            let mut stream = accept(&listener);
+            let request = read_request(&mut stream);
+            assert!(request.starts_with(b"GET /health HTTP/1.1\r\n"));
+            assert!(request.ends_with(b"\r\n\r\n"));
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}").unwrap();
+        }
+    });
+    let url = format!("http://127.0.0.1:{port}/health");
+    let response = http::get(&url, Duration::from_secs(1)).unwrap();
+    assert_eq!(response.status, 200);
+    assert_eq!(response.body, br#"{"status":"ok"}"#);
+    let mut runtime = Runtime::new();
+    let result = runtime.eval(&format!("| client | client := ZnClient new. client timeout: 1; url: '{url}'; get. client response code")).unwrap();
+    assert_eq!(result, Value::Integer(200));
+    server.join().unwrap();
+}

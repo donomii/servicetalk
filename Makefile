@@ -34,6 +34,7 @@ test-rust-server:
 	$(CARGO) build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
 	python3 tests/rust_server.py
 	python3 tests/rust_persistence.py
+	python3 tests/rust_cluster.py
 	ST_BACKEND=rust python3 tests/integration.py
 	ST_BACKEND=rust python3 tests/cluster.py
 	ST_BACKEND=rust python3 tests/inventory.py

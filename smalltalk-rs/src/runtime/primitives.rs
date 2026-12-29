@@ -405,23 +405,29 @@ impl Runtime {
                 });
             }
             if self.heap.globals.get("STHttpTransport") == Some(&class)
-                && selector == "post:body:timeout:"
+                && matches!(selector, "post:body:timeout:" | "get:timeout:")
             {
                 answer!({
-                    arity(arguments, 3)?;
+                    let get = selector == "get:timeout:";
+                    arity(arguments, if get { 2 } else { 3 })?;
                     let url = self.string(&arguments[0])?;
-                    let body = self.string(&arguments[1])?;
-                    let seconds = Self::integer(&arguments[2])?;
+                    let body = if get {
+                        String::new()
+                    } else {
+                        self.string(&arguments[1])?
+                    };
+                    let seconds = Self::integer(&arguments[if get { 1 } else { 2 }])?;
                     if !(1..=300).contains(&seconds) {
                         return Err(failure("HTTP timeout must be 1..300 seconds"));
                     }
                     let response = self
                         .without_heap(|| {
-                            crate::http::post(
-                                &url,
-                                body.as_bytes(),
-                                std::time::Duration::from_secs(seconds as u64),
-                            )
+                            let timeout = std::time::Duration::from_secs(seconds as u64);
+                            if get {
+                                crate::http::get(&url, timeout)
+                            } else {
+                                crate::http::post(&url, body.as_bytes(), timeout)
+                            }
                         })?
                         .map_err(|e| failure(e.to_string()))?;
                     let text = String::from_utf8(response.body)

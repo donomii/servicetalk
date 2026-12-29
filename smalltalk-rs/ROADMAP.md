@@ -48,10 +48,10 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 
 | Area | Current Rust status | Evidence / next check |
 | --- | --- | --- |
-| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all twenty-two current files including embedded core/configuration, 7,765 token spans |
+| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all twenty-two current files including embedded core/configuration, 7,852 token spans |
 | Token kinds, UTF-8 spans, errors | Covered for documented subset | Six Rust unit tests plus CLI failure check |
 | Expressions, blocks, literals, precedence | Covered for current corpus | Fourteen parser tests and 63 differential valid/invalid cases |
-| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all twenty-two files / 278 declarations match Pharo |
+| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all twenty-two files / 280 declarations match Pharo |
 | Message semantics and object model | Execution foundation implemented | Unchanged counter methods, user classes, inheritance/super, DNU, closures and returns; 14 runtime tests |
 | Execution comparison | Covered for documented subset | 137 results / 29 failures compared with Pharo; native fault classes/messages not yet equivalent |
 | Required Pharo core APIs | Partial | Original Smalltalk collections, search/filter, Exception/Error and request/response objects support local inventory, pending-order listing and original request dispatch; broad core APIs/hierarchy remain pending |
@@ -63,8 +63,8 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 | HTTP server and service lifecycle | In-memory services implemented | Original service start/stop and Smalltalk ZnServer subset over bounded std sockets; 10 Rust server tests, pure Rust demos, focused live tests and mixed peers. General HTTP/URL APIs remain limited |
 | Persistent journals and recovery | Existing format and recovery implemented | Original STJournal executes with std file/stream primitives and CLI-owned exclusive lock; all 15 persistence cases pass on Rust, plus direct binary startup, crash/reacquisition and bidirectional Pharo/Rust replay/locks |
 | Concurrency, admission and failures | Existing wire admission cases covered | Original process/queue/semaphore implementation plus all three existing HTTP admission tests pass on Rust, including busy inspection, cancelled/disconnected callers, capacity release and order recovery |
-| Cluster configuration and lifecycle | Native validation/planning; existing launcher still supervises | Native check-config executes original Smalltalk policy, matches Python schema/path/order behavior and 16 Pharo policy cases; copied binary needs no sources or PATH. Seven existing lifecycle tests still pass through the Python launcher; native supervision/readiness/signal cleanup remain pending |
-| Complete Rust-only cluster | Service runtime and journals work; launch acceptance incomplete | Both demos and all 50 existing wire tests pass on Rust, including persistent configurations. Native configuration checking works; supervision still needs a native replacement and final independent acceptance; documented language/arena limits remain |
+| Cluster configuration and lifecycle | Native Linux x86-64 supervision implemented | Smalltalk validation and readiness; native embedded serve/client/demo/cluster commands, own-child groups, all-port preflight, SIGINT/SIGTERM and bounded reverse cleanup. Nine focused lifecycle/readiness cases plus internal failure/timeout/stop tests; release signal tests pass. Pharo reference launcher retained |
+| Complete Rust-only cluster | Existing demos/configurations/journals run independently; original example acceptance remains | Copied binary runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 50 existing Rust wire cases use the native launcher. Original queue-wait deadlines and diagnostics/correlation milestones remain; documented language/arena limits remain |
 
 Tokenizer success is not full compatibility. Preserve failures and unsupported
 constructs in this matrix as the scope grows. Use only public external references
@@ -102,7 +102,10 @@ The journal branch, `smalltalk-rs/011-journals`, is stacked on PR #10 at
 `32683aa2f2`; it uses that branch's standalone CLI, HTTP server and host support. Its review is
 [PR #11](https://github.com/donomii/servicetalk/pull/11).
 The configuration branch, `smalltalk-rs/012-cluster-config`, is stacked on PR #11
-at `3c9d5dddd9`; it reuses that branch's file/core foundation and standalone CLI.
+at `3c9d5dddd9`; it reuses that branch's file/core foundation and standalone CLI. Its review is
+[PR #12](https://github.com/donomii/servicetalk/pull/12).
+The native cluster branch, `smalltalk-rs/013-native-cluster`, is stacked on PR #12
+at `b6213b9ed2`, reusing its Smalltalk configuration policy.
 Later dependent increments should open stacked PRs against their immediate
 predecessor until the user merges it; independent work can target main. Check PR
 state before choosing a base. Do not rewrite branches already published.
@@ -293,6 +296,35 @@ before adding another feature.
   Next: native process supervision, readiness, failure/stop cleanup and final
   standalone cluster acceptance. Existing Python supervision remains in use;
   no native lifecycle or signal-handling compatibility is claimed by this PR.
+
+- **2026-12-29, native cluster supervision and embedded programs:** added cluster,
+  serve, client, shop-client and both demo commands using embedded unchanged
+  Smalltalk scripts and existing example metadata. Configuration and GET health
+  policy remain Smalltalk; Rust owns bounded transport and native process/resource
+  lifecycle. All ports are preflighted before launch/state creation, children use
+  separate groups, startup and steady-state failures clean up peers, and SIGINT/
+  SIGTERM trigger reverse cleanup with five-second escalation/reaping. An original
+  core::arch Linux x86-64 kernel ABI adapter supplies signals without a dependency
+  crate, C FFI library, external executable or copied implementation. Other targets
+  fail native supervision before binding/launching. Image-local environment
+  overrides avoid changing the OS environment; fork sharing/isolation is tested.
+  Existing Rust cluster/demo wrappers now exec the binary; the Pharo reference
+  path is retained. All 126 Rust tests, nine comparison suites, all 50 existing
+  wire cases on each backend, both demos on each backend and 21 focused server/
+  persistence/cluster cases pass. New native cases cover copied binaries with
+  unusable PATH/no runtime source files, clients, ordering, port conflicts, child
+  SIGKILL, interrupted startup, failed journal replay, lock reacquisition, repeated
+  signals, inherited ignored SIGCHLD and stopped-child escalation. Internal lifecycle tests cover later spawn
+  failure, readiness timeout and startup stop. Four readiness outcomes agree with
+  Pharo; optimized release signal/cleanup tests and non-executable stack checks
+  pass. Formatting/Clippy and all 377 original refs / 38,664 upstream commits pass.
+  Corpus: 22 files / 7,852 spans / 280 declarations. No existing application
+  Smalltalk, protocol, journal schema, dependencies or history changed. Existing
+  language/numeric/arena/durability limits remain; supervisor SIGKILL cannot run
+  cleanup, matching the reference limitation. Next: carry forward the original
+  example acceptance work: bounded queue waiting with safe retry/cancellation,
+  then service identity/dependency inspection and request correlation/diagnostics.
+  Do not disable automation yet: these explicitly planned acceptance gaps remain.
 
 Stop the automation and report completion once the complete Rust-only cluster
 runs independently and every planned compatibility/acceptance check passes.

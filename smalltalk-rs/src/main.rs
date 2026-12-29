@@ -1,7 +1,7 @@
 use std::{env, fs, process::ExitCode};
 
 const USAGE: &str =
-    "usage: smalltalk-rs {lex|parse|parse-method|parse-file|eval|run|run-json|st|check-config} FILE [FILE...]";
+    "usage: smalltalk-rs {lex|parse|parse-method|parse-file|eval|run|run-json|st|check-config|cluster|serve|client|shop-client|demo} FILE [FILE...]";
 
 // The service CLI owns this handle until interpreter shutdown, including when
 // launched directly without Python. Journal contents/policy remain Smalltalk.
@@ -37,6 +37,26 @@ fn service_state_lock() -> Result<Option<fs::File>, String> {
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if !args.is_empty()
+        && args[0] == "demo"
+        && (args.len() == 1 || (args.len() == 2 && args[1] == "--shop"))
+    {
+        return smalltalk_rs::cluster::demo(args.len() == 2);
+    }
+    if args.len() == 2 && args[0] == "cluster" {
+        return smalltalk_rs::cluster::run_file(std::path::Path::new(&args[1]));
+    }
+    if args.len() == 1 && args[0] == "serve" {
+        let _state_lock = service_state_lock()?;
+        return embedded(include_str!("../../scripts/serve.st"));
+    }
+    if (args.len() == 1 || args.len() == 2) && (args[0] == "client" || args[0] == "shop-client") {
+        let url = args
+            .get(1)
+            .map(|s| s.to_str().ok_or("URL must be UTF-8"))
+            .transpose()?;
+        return smalltalk_rs::cluster::run_client(args[0] == "shop-client", url);
+    }
     if args.len() == 2 && args[0] == "check-config" {
         println!(
             "{}",
@@ -116,6 +136,15 @@ fn run() -> Result<(), String> {
         ),
         _ => return Err(USAGE.into()),
     }
+    Ok(())
+}
+
+fn embedded(script: &str) -> Result<(), String> {
+    let mut runtime = smalltalk_rs::runtime::Runtime::with_step_limit(10_000_000);
+    runtime
+        .load_file(include_str!("../../src/ServiceTalk.st"))
+        .map_err(|e| e.to_string())?;
+    runtime.load_file(script).map_err(|e| e.to_string())?;
     Ok(())
 }
 

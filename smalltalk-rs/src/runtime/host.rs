@@ -37,6 +37,11 @@ impl Runtime {
                                 self.send(dictionary.clone(), "at:put:", vec![key, value], None)?;
                             }
                         }
+                        for (key, value) in self.heap.host_environment.clone() {
+                            let key = self.allocate(Object::String(key));
+                            let value = self.allocate(Object::String(value));
+                            self.send(dictionary.clone(), "at:put:", vec![key, value], None)?;
+                        }
                         Ok(dictionary)
                     }),
                     "stdout" => answer!(0, { Ok(self.allocate(Object::Stdout)) }),

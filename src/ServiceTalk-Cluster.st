@@ -89,3 +89,17 @@ dependencyOrder: services
         pending := pending select: [ :service | (ready includesKey: (service at: 'name')) not ] ].
     ^ ordered asArray
 ! !
+
+!STClusterConfiguration class methodsFor: 'readiness'!
+isHealthy: url
+    | client healthy |
+    healthy := false.
+    [ [
+        client := ZnClient new.
+        client timeout: 1; numberOfRetries: 0; followRedirects: false;
+            url: url , '/health'; get.
+        healthy := client response code = 200
+    ] on: Error do: [ :error | healthy := false ] ]
+        ensure: [ client ifNotNil: [ client close ] ].
+    ^ healthy
+! !
