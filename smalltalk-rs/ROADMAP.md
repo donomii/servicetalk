@@ -48,10 +48,10 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 
 | Area | Current Rust status | Evidence / next check |
 | --- | --- | --- |
-| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all twenty-two current files including embedded core/configuration, 7,852 token spans |
+| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all twenty-two current files including embedded core/configuration, 7,991 token spans |
 | Token kinds, UTF-8 spans, errors | Covered for documented subset | Six Rust unit tests plus CLI failure check |
 | Expressions, blocks, literals, precedence | Covered for current corpus | Fourteen parser tests and 63 differential valid/invalid cases |
-| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all twenty-two files / 280 declarations match Pharo |
+| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all twenty-two files / 284 declarations match Pharo |
 | Message semantics and object model | Execution foundation implemented | Unchanged counter methods, user classes, inheritance/super, DNU, closures and returns; 14 runtime tests |
 | Execution comparison | Covered for documented subset | 137 results / 29 failures compared with Pharo; native fault classes/messages not yet equivalent |
 | Required Pharo core APIs | Partial | Original Smalltalk collections, search/filter, Exception/Error and request/response objects support local inventory, pending-order listing and original request dispatch; broad core APIs/hierarchy remain pending |
@@ -62,9 +62,9 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 | Request routing and response serialization | In-process subset covered | Unchanged routing/export/arity/invocation/JSON methods; 8 Rust tests and 78 explicit expected outcomes compared with independent Pharo objects. Test subclass replaces only mailbox handoff |
 | HTTP server and service lifecycle | In-memory services implemented | Original service start/stop and Smalltalk ZnServer subset over bounded std sockets; 10 Rust server tests, pure Rust demos, focused live tests and mixed peers. General HTTP/URL APIs remain limited |
 | Persistent journals and recovery | Existing format and recovery implemented | Original STJournal executes with std file/stream primitives and CLI-owned exclusive lock; all 15 persistence cases pass on Rust, plus direct binary startup, crash/reacquisition and bidirectional Pharo/Rust replay/locks |
-| Concurrency, admission and failures | Existing wire admission cases covered | Original process/queue/semaphore implementation plus all three existing HTTP admission tests pass on Rust, including busy inspection, cancelled/disconnected callers, capacity release and order recovery |
+| Concurrency, admission and failures | Admission and queue cancellation covered | Shared Smalltalk atomic start/cancel with one-second queue wait, bounded tombstones and normal running completion; three capacity plus four deadline HTTP tests on both backends, and 20 process/mailbox comparisons |
 | Cluster configuration and lifecycle | Native Linux x86-64 supervision implemented | Smalltalk validation and readiness; native embedded serve/client/demo/cluster commands, own-child groups, all-port preflight, SIGINT/SIGTERM and bounded reverse cleanup. Nine focused lifecycle/readiness cases plus internal failure/timeout/stop tests; release signal tests pass. Pharo reference launcher retained |
-| Complete Rust-only cluster | Existing demos/configurations/journals run independently; original example acceptance remains | Copied binary runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 50 existing Rust wire cases use the native launcher. Original queue-wait deadlines and diagnostics/correlation milestones remain; documented language/arena limits remain |
+| Complete Rust-only cluster | Existing demos/configurations/journals run independently; original example acceptance remains | Copied binary runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 54 shared Rust wire cases use the native launcher. Original diagnostics/correlation milestone remains; documented language/arena limits remain |
 
 Tokenizer success is not full compatibility. Preserve failures and unsupported
 constructs in this matrix as the scope grows. Use only public external references
@@ -105,7 +105,11 @@ The configuration branch, `smalltalk-rs/012-cluster-config`, is stacked on PR #1
 at `3c9d5dddd9`; it reuses that branch's file/core foundation and standalone CLI. Its review is
 [PR #12](https://github.com/donomii/servicetalk/pull/12).
 The native cluster branch, `smalltalk-rs/013-native-cluster`, is stacked on PR #12
-at `b6213b9ed2`, reusing its Smalltalk configuration policy.
+at `b6213b9ed2`, reusing its Smalltalk configuration policy; its review is
+[PR #13](https://github.com/donomii/servicetalk/pull/13).
+The queue-deadline branch, `smalltalk-rs/014-queue-deadlines`, is stacked on PR #13
+at `2b50d9cc8c`. It changes the shared application policy and embeds it in native
+services; existing semaphore support supplies execution on both runtimes.
 Later dependent increments should open stacked PRs against their immediate
 predecessor until the user merges it; independent work can target main. Check PR
 state before choosing a base. Do not rewrite branches already published.
@@ -325,6 +329,28 @@ before adding another feature.
   example acceptance work: bounded queue waiting with safe retry/cancellation,
   then service identity/dependency inspection and request correlation/diagnostics.
   Do not disable automation yet: these explicitly planned acceptance gaps remain.
+
+- **2026-12-30, bounded queue waiting:** shared STService now waits one second
+  before atomically competing with its worker to cancel unstarted work. An
+  explicit queue-expiry JSON 503 guarantees that call never invokes the receiver.
+  Running work completes normally; canceled entries retain admission slots until
+  drained, preventing unbounded tombstones. No new Rust primitive, dependency,
+  journal format, protocol field or external reference was needed. Four new
+  HTTP cases on both backends cover exact saturation, no late execution,
+  disconnected queued callers, running completion, receiver errors and same-ID
+  pending-order recovery. Capacity fixtures use a longer test-only queue policy;
+  their three previous admission cases remain intact. Two new gated process cases
+  bring differential mailbox/process coverage to 20. All 126 Rust tests, nine
+  compatibility suites, all 54 wire cases on each backend, 21 focused/mixed
+  server/persistence/cluster cases, both demos on each backend, formatting/Clippy
+  and original-history verification pass. Corpus: 22 files / 7,991 spans / 284
+  declarations. This intentionally extends the shared application on both Rust
+  and Pharo; original business methods, remote envelopes and persisted records
+  remain compatible. Queue cancellation is subject to scheduling and does not
+  impose receiver execution deadlines; client timeouts still have unknown
+  outcomes. Next: service identity/dependency inspection and request correlation/
+  diagnostics, followed by the documented full acceptance scenario. Automation
+  remains active until those planned checks pass.
 
 Stop the automation and report completion once the complete Rust-only cluster
 runs independently and every planned compatibility/acceptance check passes.

@@ -5,7 +5,7 @@
 Development is now migrating incrementally to [smalltalk-rs](smalltalk-rs/README.md),
 an original Smalltalk runtime in Rust using only its standard libraries. Its
 tokenizer, parser, and first execution layer have Pharo compatibility checks. It
-runs the unchanged counter/facade and inventory/orders HTTP clusters, including
+runs the shared counter/facade and inventory/orders HTTP clusters, including
 compatible journal persistence and recovery.
 Typed error handlers also execute the service's original error-status selection locally.
 Original JSON parsing/encoding supports its existing data calls; try the
@@ -401,7 +401,7 @@ Errors use `{"error":"..."}` with these statuses:
 | 413 | Message exceeds the 4 KiB application limit |
 | 422 | Receiver rejects the argument or raises an error |
 | 502 | Downstream service fails, is unavailable, or times out |
-| 503 | Service is busy, or local storage is unavailable; inspect the error text |
+| 503 | Service is busy, queue wait expired, or local storage is unavailable; inspect the error text |
 
 ## Overload and retries
 
@@ -410,7 +410,8 @@ all queued work. Admission is atomic across concurrent HTTP requests. A full
 service immediately returns HTTP 503 with `{"error":"Service busy; retry later"}`
 without enqueueing or invoking that message. Capacity returns when the receiver
 finishes, including when it raises an error. A caller disconnecting does not
-cancel admitted work or free its slot early.
+cancel admitted work or free its slot early. Queued work can expire independently
+of the connection as described below.
 
 `/health`, `/capabilities`, and envelope validation bypass the mailbox. Zinc's
 connection limit is set to 64 to leave room for inspection and busy responses
@@ -418,18 +419,30 @@ while the mailbox is full. This is not reserved capacity: enough simultaneous
 or idle connections can still exhaust the connection limit, where Zinc returns
 its own non-JSON 503 response before application routing.
 
-For an application busy response, wait before retrying and keep the same order
-or reservation ID and payload. There is no automatic retry. Busy responses from
-inventory surface as 502 through the order service, leaving its saved order
-pending; use `recover:` when inventory can accept work again. A lost response or
+Admitted callers wait up to **1,000 milliseconds for queued work**. When that
+wait times out, the caller and worker atomically compete to cancel or start the
+invocation. If cancellation wins, HTTP 503 contains
+`{"error":"Queue wait expired; message not executed; retry later"}`. That message
+will never invoke the receiver, even after capacity returns. Its canceled queue
+entry retains its slot until the worker drains it; repeated retries cannot grow
+the mailbox beyond 32 entries. When execution wins, the caller waits for its
+normal result and execution is never interrupted by the queue timer. This is a
+queue cancellation limit, subject to scheduler latency, not a total response or
+receiver execution deadline. `STService>>queueWaitMilliseconds` defines the
+policy; it is not an HTTP/client option or a cluster configuration field.
+
+For an application busy or explicit queue-expiry response, wait before retrying
+and keep the same order or reservation ID and payload. There is no automatic
+retry. Busy responses from inventory, including queue expiry, surface as 502
+through the order service, leaving its saved order pending; use `recover:` when inventory can accept work again. A lost response or
 client timeout does not prove an admitted operation was cancelled. Use lookup
 and same-ID recovery rather than submitting a new order ID.
 
 The other application 503 error is `Service storage unavailable; repair and restart`.
 Follow the storage-repair procedure above for that error; repeatedly retrying it
-will not restore writes. This increment bounds admitted work, not queue waiting
-time or receiver execution time. Queued messages can outlive a client's timeout;
-per-message queue deadlines remain on the roadmap.
+will not restore writes. Receiver execution time is not bounded by the queue timer.
+A client-side timeout or lost response remains an unknown outcome; only the
+explicit application queue-expiry response proves that particular call did not run.
 
 ## Source and history
 
@@ -456,6 +469,7 @@ python3 tests/inventory.py
 python3 tests/orders.py
 python3 tests/persistence.py
 python3 tests/admission.py
+python3 tests/queue_deadlines.py
 ```
 
 Tests start independent VMs on ephemeral ports and clean them up. They cover
@@ -469,7 +483,9 @@ legacy journals, corruption handling, exclusive state ownership, and preservatio
 upstream Git history. Admission tests fill a real Smalltalk inventory's mailbox
 behind a test-only gate, check overload without stock mutation, recover an order
 after downstream overload, and verify slot release after receiver errors and
-caller disconnection. The gate and inspection hook are not loaded by normal services.
+caller disconnection. Deadline tests verify canceled calls never execute later,
+bounded canceled entries, running completion, and same-ID order recovery. The
+gate and inspection hook are not loaded by normal services.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
 checks, and completed increments.
@@ -486,5 +502,7 @@ an application limit, not a hardened transport-level memory limit.
 
 Results travel by JSON value; distributed object identity, references, callbacks,
 method migration, and arbitrary remote evaluation are outside this small demo.
-The mailbox admits at most 32 active/queued messages per service, but queue waiting
-has no deadline yet, and circular synchronous service calls can deadlock.
+The mailbox admits at most 32 active/queued entries per service, including canceled
+entries awaiting draining. Queue cancellation starts after one second, but running
+receiver methods have no execution deadline; circular synchronous service calls
+can still deadlock once all involved invocations are running.

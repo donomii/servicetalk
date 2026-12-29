@@ -152,22 +152,40 @@ dispatch: message
     ^ self enqueue: selector arguments: arguments
 !
 enqueue: selector arguments: arguments
-    | done response |
+    | done response state cancelled |
     done := Semaphore new.
+    state := #queued.
     (admission critical: [
         outstanding >= 32
             ifTrue: [ false ]
             ifFalse: [
                 outstanding := outstanding + 1.
                 mailbox nextPut: [
-                    [ response := self invoke: selector arguments: arguments ]
+                    [ (admission critical: [
+                        state = #queued
+                            ifTrue: [ state := #running. true ]
+                            ifFalse: [ false ] ]) ifTrue: [
+                                response := self invoke: selector arguments: arguments ] ]
                         ensure: [
-                            admission critical: [ outstanding := outstanding - 1 ].
+                            admission critical: [
+                                state := #finished.
+                                outstanding := outstanding - 1 ].
                             done signal ] ].
                 true ] ]) ifFalse: [
         ^ self error: 'Service busy; retry later' status: 503 ].
-    done wait.
+    (done waitTimeoutMilliseconds: self queueWaitMilliseconds) ifTrue: [
+        cancelled := admission critical: [
+            state = #queued
+                ifTrue: [ state := #cancelled. true ]
+                ifFalse: [ false ] ].
+        cancelled ifTrue: [
+            ^ self error: 'Queue wait expired; message not executed; retry later' status: 503 ].
+        done wait ].
     ^ response
+!
+queueWaitMilliseconds
+    "Only queued work can expire. Running work retains its slot until completion."
+    ^ 1000
 !
 invoke: selector arguments: arguments
     ^ [

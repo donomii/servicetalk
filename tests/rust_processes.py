@@ -100,6 +100,26 @@ def main():
          "ifTrue: [ self error: 'drain timeout' ] ]. service stop. "
          '{busy. health. capabilities. arity. hidden. before. cancelled. counter value. service outstandingCount}',
          [503, 200, 200, 400, 404, 32, 32, 32, 0]),
+        ('queued expiry is never executed', '| service counter gate entered done first expired held final | '
+         'counter := STCounter new. gate := Semaphore new. entered := Semaphore new. done := Semaphore new. '
+         'service := STDeadlineMailboxService new receiver: counter exports: #(value add:); '
+         'pauseOn: gate notify: entered; startMailbox; yourself. '
+         '[ first := (service enqueue: #add: arguments: #(1)) code. done signal ] fork. '
+         "(entered waitTimeoutMilliseconds: 1000) ifTrue: [ self error: 'gate timeout' ]. "
+         'expired := (service enqueue: #add: arguments: #(9)) code. held := service outstandingCount. '
+         'gate signal. (done waitTimeoutMilliseconds: 1000) '
+         "ifTrue: [ self error: 'completion timeout' ]. "
+         'final := (service enqueue: #value arguments: #()) code. service stop. '
+         '{first. expired. held. final. counter value. service outstandingCount}', [200, 503, 2, 200, 1, 0]),
+        ('running work outlives queue timer', '| service counter gate entered done response | '
+         'counter := STCounter new. gate := Semaphore new. entered := Semaphore new. done := Semaphore new. '
+         'service := STDeadlineMailboxService new receiver: counter exports: #(value add:); '
+         'pauseOn: gate notify: entered; startMailbox; yourself. '
+         '[ response := (service enqueue: #add: arguments: #(3)) code. done signal ] fork. '
+         "(entered waitTimeoutMilliseconds: 1000) ifTrue: [ self error: 'gate timeout' ]. "
+         '(Delay forMilliseconds: 80) wait. gate signal. (done waitTimeoutMilliseconds: 1000) '
+         "ifTrue: [ self error: 'completion timeout' ]. service stop. "
+         '{response. counter value. service outstandingCount}', [200, 3, 0]),
     ]
     jobs = [dict(mode='source', input=source) for _, source, _ in cases]
     (ROOT / '.run').mkdir(exist_ok=True)

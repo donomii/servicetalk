@@ -28,8 +28,10 @@ run; split the milestones below into smaller changes as needed.
    unfinished requests can be listed and explicitly recovered by their saved IDs.
 6. **Failure limits.** Bound outstanding work and time spent waiting. Demonstrate
    dependency outages, recovery, and safe retry rules without duplicating updates.
-   Admission is capped at 32 active/queued messages per service; queue waiting
-   deadlines remain to be implemented.
+   Admission is capped at 32 active/queued entries per service. Queue waits cancel
+   unstarted work after one second; running operations finish normally. Expired
+   entries retain capacity until drained, with explicit non-execution replies and
+   same-ID order recovery tested on both backends. Milestone complete.
 7. **Inspection and diagnostics.** Service identity, dependency readiness, request
    correlation, and useful logs make a cross-service request understandable.
 8. **Complete runnable example.** Document and automate the acceptance scenario
@@ -143,3 +145,16 @@ of production readiness or unlimited future feature work.
   Public API references and existing Pharo license
   provenance are in [UPSTREAM.md](UPSTREAM.md); no new dependency was added.
   Next: bound queue waiting while preserving safe retry and cancellation semantics.
+
+- **2026-12-30:** Added queue-wait cancellation in shared Smalltalk. One-second
+  timed waits atomically cancel only unstarted invocations and return an explicit
+  JSON 503 proving non-execution. Running work and disconnected callers retain
+  normal completion semantics. Canceled entries retain their slots until drained
+  to prevent unbounded tombstones. Four new HTTP tests cover expiration, exact
+  capacity, no late execution, disconnected callers, error/early completion and
+  same-ID pending-order recovery; two new process comparisons agree with Pharo.
+  Validation: 126 Rust tests, nine compatibility suites, all 54 wire cases on
+  each backend, 21 focused/mixed cases, both demos on each backend and preserved
+  upstream history pass. No new Rust primitives, crates, references, protocol
+  fields or journal formats.
+  Next: service/dependency inspection and correlated request diagnostics.

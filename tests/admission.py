@@ -13,6 +13,9 @@ from integration import ROOT, free_port, request, send
 
 
 class AdmissionTests(unittest.TestCase):
+    # Capacity tests deliberately hold work; expiration has its own suite.
+    queue_wait = 10000
+
     def setUp(self):
         (ROOT / '.run').mkdir(exist_ok=True)
         directory = tempfile.TemporaryDirectory(dir=ROOT / '.run')
@@ -22,7 +25,8 @@ class AdmissionTests(unittest.TestCase):
         self.processes = []
         self.addCleanup(self.stop)
         self.inventory = free_port()
-        environment = dict(os.environ, ST_TEST_PORT=str(self.inventory), ST_TEST_GATE=str(self.gate))
+        environment = dict(os.environ, ST_TEST_PORT=str(self.inventory), ST_TEST_GATE=str(self.gate),
+                           ST_TEST_QUEUE_WAIT=str(self.queue_wait))
         environment.pop('ST_DATA_DIR', None)
         self.start(self.inventory, [str(ROOT / 'scripts/run-st'),
                                    str(ROOT / 'src/ServiceTalk.st'),
