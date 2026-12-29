@@ -2,8 +2,10 @@
 
 User direction, 2026-12-29: replace the Pharo runtime gradually with an original,
 self-contained Smalltalk written in Rust, using only Rust core/alloc/std. Work
-continues in varied 40–50 minute increments at all hours, including weekends.
-Each increment is a separate PR for later user review; never merge automatically
+continues at all hours, including weekends, with varied 40–50 minute wakeups.
+Tasks may be any size, but exactly one task is active at a time. Finish, verify,
+and deliver it before selecting another; resume unfinished work across wakeups.
+Each task is a separate PR for later user review; never merge automatically
 or push directly to main. Preserve all existing Pharo history and provenance.
 
 Implement enough of Smalltalk to run the existing programs faithfully, rather
@@ -11,7 +13,7 @@ than translating their business logic into Rust. Keep the reference implementati
 runnable until the replacement passes its acceptance checks. Broader language
 compatibility may follow only where required by the existing project.
 
-## Small reviewable stages
+## Reviewable stages
 
 1. **Lexical foundation:** standard-library-only crate, source spans, CLI, and
    differential token boundaries against the current `.st` corpus.
@@ -32,7 +34,8 @@ compatibility may follow only where required by the existing project.
    handling, overload, and recovery. Remove the runtime requirement for Pharo
    only after parity is demonstrated; keep its historical source and tags.
 
-Each stage will take multiple small PRs. Reuse existing integration tests by
+Scope each task for a useful coherent outcome, with no artificial size or duration
+limit. Keep PRs reviewable and tasks sequential. Reuse existing integration tests by
 selecting a backend as soon as the Rust runtime can execute services. Keep
 unfinished original cluster acceptance requirements (bounded waiting, diagnostics,
 and end-to-end reproducibility) visible rather than silently dropping them.

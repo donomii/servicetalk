@@ -8,8 +8,10 @@
 - Keep the existing Pharo implementation as a compatibility oracle during the
   migration. Preserve its complete unsquashed ancestry, original commit IDs,
   provenance, and every `pharo/*` history tag. Do not rewrite published history.
-- Work in one small coherent increment per scheduled run, at all hours every day.
-  Do not overlap work or accumulate missed runs.
+- Tasks may be any size; work on exactly one task at a time, at all hours every day.
+  Finish, test, document, and deliver it through a PR before starting another.
+  A task may span scheduled wakeups; resume unfinished work rather than starting
+  parallel tasks. Do not overlap work or accumulate missed runs.
 - **All new changes go through PRs for user review.** Never push directly to main,
   force-push, or merge PRs. Use a separate feature branch for each increment. If a
   change depends on an unmerged PR, use a stacked branch/PR with that PR's branch
@@ -27,6 +29,7 @@
   the two demos when existing runtime behavior changes. Update the roadmap and
   compatibility matrix. Commit and publish only verified changes.
 
-The all-hours and PR-only instructions supersede the previous business-hours and
-direct-to-main automation. The old Pharo cluster roadmap remains historical
+The all-hours, unrestricted task size, sequential work, and PR-only instructions
+supersede the previous small-task, business-hours and direct-to-main automation.
+The old Pharo cluster roadmap remains historical
 context; the migration roadmap is the current plan.
