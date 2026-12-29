@@ -1,5 +1,10 @@
 # Example cluster roadmap
 
+**Current direction:** the [smalltalk-rs migration roadmap](smalltalk-rs/ROADMAP.md)
+supersedes this plan for new increments. The remaining cluster acceptance needs
+below carry forward into that migration. Work now runs at all hours through PRs;
+this document preserves the Pharo implementation's development record.
+
 Build one coherent, local order-and-inventory example using separate Pharo VMs
 and Smalltalk HTTP messages. Keep the counter demo as a small introduction and
 transport regression check. Implement one small, tested increment per scheduled

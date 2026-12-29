@@ -1,0 +1,84 @@
+# smalltalk-rs migration roadmap
+
+User direction, 2026-12-29: replace the Pharo runtime gradually with an original,
+self-contained Smalltalk written in Rust, using only Rust core/alloc/std. Work
+continues at all hours, including weekends, with varied 40–50 minute wakeups.
+Tasks may be any size, but exactly one task is active at a time. Finish, verify,
+and deliver it before selecting another; resume unfinished work across wakeups.
+Each task is a separate PR for later user review; never merge automatically
+or push directly to main. Preserve all existing Pharo history and provenance.
+
+Implement enough of Smalltalk to run the existing programs faithfully, rather
+than translating their business logic into Rust. Keep the reference implementation
+runnable until the replacement passes its acceptance checks. Broader language
+compatibility may follow only where required by the existing project.
+
+## Reviewable stages
+
+1. **Lexical foundation:** standard-library-only crate, source spans, CLI, and
+   differential token boundaries against the current `.st` corpus.
+2. **Parsing:** expressions and Smalltalk message precedence, blocks/temporaries,
+   cascades/returns, literal/dynamic arrays, then file-in chunks and methods.
+3. **Execution:** values, lexical environments, closures and nonlocal returns,
+   classes/instances/inheritance, dynamic dispatch, `super`, and
+   `doesNotUnderstand:`. Compare independent snippets with Pharo at each step.
+4. **Required core library:** collections, strings/symbols, numbers, exceptions,
+   streams/files, environment, and process/semaphore behavior used by ServiceTalk.
+   Keep language-level behavior in Smalltalk where practical.
+5. **Transport:** original HTTP/JSON implementation over `std::net`, with the
+   current remote-object protocol, exports, errors, timeouts, and admission cap.
+6. **Persistence and launch:** compatible journals and recovery, single-writer
+   ownership, configuration, service lifecycle, and reproducible Rust-only startup.
+7. **Acceptance:** run both demos and all existing integration scenarios against
+   Rust, including mixed Pharo/Rust peers during migration, crashes, duplicate
+   handling, overload, and recovery. Remove the runtime requirement for Pharo
+   only after parity is demonstrated; keep its historical source and tags.
+
+Scope each task for a useful coherent outcome, with no artificial size or duration
+limit. Keep PRs reviewable and tasks sequential. Reuse existing integration tests by
+selecting a backend as soon as the Rust runtime can execute services. Keep
+unfinished original cluster acceptance requirements (bounded waiting, diagnostics,
+and end-to-end reproducibility) visible rather than silently dropping them.
+
+## Compatibility matrix
+
+| Area | Current Rust status | Evidence / next check |
+| --- | --- | --- |
+| Existing `.st` token boundaries | Covered by first increment | `tests/rust_lex.py`: all six current files, 2,942 token spans |
+| Token kinds, UTF-8 spans, errors | Covered for documented subset | Six Rust unit tests plus CLI failure check |
+| File-in chunks and method syntax | Not implemented | Parse the unchanged existing files |
+| Message semantics and object model | Not implemented | Differential snippets; execute counter methods |
+| Required Pharo core APIs | Not implemented | Explicit API inventory, behavior tests |
+| HTTP/JSON and mixed peers | Not implemented | Existing transport/inventory/order tests |
+| Persistent journals and recovery | Not implemented | Existing persistence tests and legacy records |
+| Concurrency, admission and failures | Not implemented | Existing admission tests plus bounded waiting |
+| Cluster configuration and lifecycle | Not implemented | Existing launcher tests and clean shutdown |
+| Complete Rust-only cluster | Not implemented | Both demos and all compatibility/acceptance tests |
+
+Tokenizer success is not full compatibility. Preserve failures and unsupported
+constructs in this matrix as the scope grows. Use only public external references
+and no third-party implementation dependencies.
+
+## Review and delivery
+
+First branch: `smalltalk-rs/001-lexer`, based on `origin/main` at `97508671cd`.
+Later dependent increments should open stacked PRs against their immediate
+predecessor until the user merges it; independent work can target main. Check PR
+state before choosing a base. Do not rewrite branches already published.
+
+PR creation needs an authenticated GitHub API or browser session in addition to
+SSH Git push access. If publication is blocked, finish the concrete verified
+increment, retain its PR description, report the blocker, and resolve delivery
+before adding another feature.
+
+## Completed increments
+
+- **2026-12-29, first increment:** added the original Rust tokenizer and CLI with
+  no dependency crates. Six unit tests and differential scanning of all six
+  project-owned `.st` files cover 2,942 token spans, plus CLI error reporting.
+  Offline Cargo tests, formatting, and Clippy passed. All 50 existing integration
+  tests, both Pharo demos, and upstream-history verification also passed.
+  Parsing and execution remain unimplemented. The existing Pharo runtime is unchanged.
+
+Stop the automation and report completion once the complete Rust-only cluster
+runs independently and every planned compatibility/acceptance check passes.

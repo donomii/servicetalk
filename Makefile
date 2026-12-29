@@ -1,4 +1,5 @@
-.PHONY: setup demo cluster test
+.PHONY: setup demo cluster test test-rust
+CARGO ?= cargo
 setup:
 	./scripts/setup
 
@@ -16,3 +17,7 @@ test:
 	python3 tests/orders.py
 	python3 tests/persistence.py
 	python3 tests/admission.py
+
+test-rust:
+	$(CARGO) test --offline --locked --manifest-path smalltalk-rs/Cargo.toml
+	python3 tests/rust_lex.py
