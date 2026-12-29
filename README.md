@@ -114,13 +114,15 @@ accepts an optional order-service URL. It uses fixed IDs `demo-order` and
 `demo-out-of-stock`, so repeating it against the same running shop consumes no
 additional stock. Run it against fresh stock for the expected confirmed result.
 
-The order service exports three messages:
+The order service exports five messages:
 
 | Message | Result |
 | --- | --- |
 | `catalog` | Current inventory catalogue fetched over HTTP |
 | `place:quantity:withId:` | A confirmed or rejected order for one SKU and quantity |
 | `order:` | A locally recorded order, or `null` for an unknown ID |
+| `pendingOrders` | Unfinished orders with their saved payloads, sorted by ID |
+| `recover:` | Retry a saved order by ID; completed orders return unchanged |
 
 For example, the Smalltalk call
 `orders place: 'notebook' quantity: 2 withId: 'customer-order-1'` is equivalent to:
@@ -137,16 +139,20 @@ Insufficient stock returns HTTP 200 with `status: "rejected"` and
 `reason: "outOfStock"`. Both outcomes are recorded and returned unchanged on a
 matching repeat; a conflicting reuse of an already recorded ID returns 422.
 IDs and quantities have the same limits as inventory below. Malformed local
-arguments return 422; inventory errors, including unknown SKUs, surface as 502.
+arguments return 422 before claiming an ID; inventory errors, including unknown
+SKUs, surface as 502 and leave the order pending. Pending IDs also reject changed
+payloads. Correcting an unknown SKU requires a new order ID; recovery will keep
+failing while the saved SKU is unknown to inventory.
 
 The order ID is also the inventory reservation ID. Use distinct IDs for direct
-inventory experiments and shop orders. Orders are recorded only after inventory
-responds. A timeout returns 502 and can leave an inventory reservation without a
-local order; a `null` lookup does not prove that stock was untouched. Retry with
-the **same ID, SKU, and quantity** to recover while inventory retains its receipts.
+inventory experiments and shop orders. Orders record the ID, SKU, and quantity
+with `status: "pending"` before contacting inventory. A timeout returns 502 and
+leaves this pending record; stock may or may not have been reserved. Call
+`recover:` with that ID, or retry `place:quantity:withId:` with the **same ID, SKU,
+and quantity**, while inventory retains its receipts.
 Completed order lookups and matching repeats use local state and remain available
 during an inventory outage. The default shop is in memory; use the persistent
-configuration below to retain stock, duplicate protection, and completed order
+configuration below to retain stock, duplicate protection, and all order
 records across process restarts.
 
 ## Retain the shop across restarts
@@ -159,15 +165,37 @@ records across process restarts.
 
 Stop the cluster with Ctrl-C, start the same configuration again, and repeat the
 client. Inventory reloads its stock and both reserved/out-of-stock receipts from
-`.data/inventory/`, and orders reloads its confirmed/rejected records from
+`.data/inventory/`, and orders reloads its pending/confirmed/rejected records from
 `.data/orders/` (both ignored by Git). Order lookup works immediately, before
 resubmission, and matching repeats allocate no additional stock. Completed order
 lookups and repeats also work when inventory is offline after an order restart.
 The disposable demos and `examples/shop.json` continue to start with fresh stock.
 
+Startup restores pending orders without sending any inventory requests. Inspect
+and explicitly recover an interrupted order after restarting or repairing its
+dependency:
+
+```sh
+curl -H 'Content-Type: application/json' \
+  -d '{"selector":"pendingOrders","arguments":[]}' \
+  http://127.0.0.1:19182/messages
+# Substitute an ID returned by pendingOrders:
+curl -H 'Content-Type: application/json' \
+  -d '{"selector":"recover:","arguments":["customer-order-1"]}' \
+  http://127.0.0.1:19182/messages
+```
+
+The equivalent Smalltalk messages are `orders pendingOrders` and
+`orders recover: 'customer-order-1'`. Recovery uses the saved payload, and
+inventory deduplicates by the same ID. A confirmed or rejected result removes the
+order from the pending list. Repeated recovery of a completed order returns its
+saved outcome; an unknown ID returns 422. There is no automatic retry loop.
+
 The existing inventory journal format is unchanged. When upgrading a shop that
 previously persisted only inventory, its first matching order resubmission saves
-the recovered order in the new order directory. Use persistent inventory and
+the recovered order in the new order directory. Existing completed-only order
+journals remain readable; new orders add a pending record followed by a completed
+record. Use persistent inventory and
 orders together, keep their state directories separate, and back up both while
 the cluster is stopped. Do not reset inventory beneath retained completed orders:
 orders intentionally trusts its saved outcomes rather than reserving them again.
@@ -191,18 +219,21 @@ Both services use the Smalltalk `STJournal` writer. It writes a versioned JSON
 record to `receipt.pending`, flushes and synchronizes the file, then renames it to
 the next numbered journal file (`1.json`, `2.json`, …) before replying. Inventory
 records have a `reservation` field; order records have an `order` field. Inventory
-publishes before changing live stock; orders publishes its completed outcome after
-inventory responds and before exposing that outcome through lookup. Matching
-repeats append nothing. Startup replays inventory outcomes against the initial
-catalogue and validates completed order fields locally, without calling inventory.
-Malformed, inconsistent, unsupported-version, duplicate-ID, wrong-role, or gapped
+publishes before changing live stock; orders publishes its intent before calling
+inventory, then its completed outcome before exposing completion through lookup.
+Completed repeats append nothing, and pending retries reuse the existing intent.
+Startup replays inventory outcomes against the initial catalogue and validates
+order fields locally, without calling inventory. The only repeated-ID order
+transition allowed is pending to confirmed/rejected with the same SKU and quantity.
+Malformed, inconsistent, unsupported-version, invalid-transition, wrong-role, or gapped
 journals stop startup without replacing the published files. An unpublished
 `receipt.pending` is ignored and replaced by the next write.
 
 A storage failure returns 503 from the affected service (an inventory 503 surfaces
 as 502 through orders). Inventory write failures leave live stock unchanged.
-An order write failure can happen **after inventory has reserved stock**; that
-order is not exposed as completed, and its lookup returns `null`. Once a journal
+An intent write failure leaves no local order and makes no inventory call. An
+outcome write failure can happen **after inventory has reserved stock**; that
+order remains pending and is not exposed as completed. Once a journal
 has failed, new writes are blocked until restart; orders also stops making new
 inventory calls. Previously recorded outcomes and matching repeats remain usable.
 Stop the service, inspect its
@@ -211,12 +242,12 @@ restore a known-good complete backup, and restart. Do not edit or remove individ
 journal files or the lock while a VM is running. To deliberately reset this demo,
 stop it and choose a new empty `data_dir`; keep the old directory as a backup.
 
-After repairing order storage and restarting, resubmit an interrupted order with
-the **same ID, SKU, and quantity**. Inventory returns its retained receipt, so the
-order can be saved without another allocation. A process crash between inventory
-reservation and order publication has the same recovery path. Requests are not
-journaled before contacting inventory yet, so automatic recovery/listing of these
-unfinished orders remains pending; callers must retain their request IDs and payloads.
+After repairing order storage and restarting, list pending orders and recover each
+desired ID using the messages above. Inventory returns any retained receipt, so
+the order can be completed without another allocation. A process crash between
+intent publication and outcome publication has the same recovery path. Pending
+means the final outcome is unknown locally; it does not prove that stock was
+reserved. Keep the original ID when retrying a request whose response was lost.
 
 This supports service-process crash/restart recovery on the local Linux filesystem.
 The directory rename is not followed by a directory sync, so host power-loss
@@ -356,7 +387,8 @@ validation, exported selectors, downstream failure and recovery, configuration
 validation, launcher startup/shutdown/failure cleanup, inventory reservations,
 concurrent overselling and duplicate prevention, cross-service order outcomes,
 inventory timeout/retry recovery, both journals after restart/crash, order-write
-failure after inventory allocation, corruption handling, exclusive state ownership, and preservation of
+failure before/after inventory allocation, pending-order recovery through Smalltalk,
+legacy journals, corruption handling, exclusive state ownership, and preservation of
 upstream Git history.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
@@ -365,7 +397,7 @@ checks, and completed increments.
 ## PoC boundaries
 
 Services bind to IPv4 loopback. This is a local experiment with no authentication,
-TLS, dynamic discovery, or automatic retries. Inventory and completed orders have
+TLS, dynamic discovery, or automatic retries. Inventory and pending/completed orders have
 opt-in persistence; other service state resets on restart. Network operations have a two-second timeout. A failed call can
 have an unknown outcome; `addTwice:` comprises two independent updates, so it is
 not atomic and may partially succeed. Calls from other clients can interleave

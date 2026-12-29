@@ -307,18 +307,24 @@ validateRecord: order
     (order isKindOf: Dictionary) ifFalse: [ self error: 'Invalid order journal record' ].
     self validateSku: (order at: 'sku') quantity: (order at: 'quantity') withId: (order at: 'id').
     status := order at: 'status'.
-    (status = 'confirmed' and: [ order size = 4 ]) ifTrue: [ ^ self ].
+    ((#('pending' 'confirmed') includes: status) and: [ order size = 4 ]) ifTrue: [ ^ self ].
     (status = 'rejected' and: [ order size = 5 and: [ (order at: 'reason') = 'outOfStock' ] ])
         ifFalse: [ self error: 'Invalid order journal outcome' ]
 ! !
 
 !STOrders methodsFor: 'persistence'!
 restoreFrom: directoryName
-    | restored |
+    | restored existing |
     restored := STJournal at: directoryName key: 'order'.
     restored records do: [ :order |
         self validateRecord: order.
-        (orders includesKey: (order at: 'id')) ifTrue: [ self error: 'Duplicate order journal ID' ].
+        existing := orders at: (order at: 'id') ifAbsent: [ nil ].
+        existing ifNotNil: [
+            ((existing at: 'status') = 'pending'
+                and: [ (order at: 'status') ~= 'pending'
+                and: [ (existing at: 'sku') = (order at: 'sku')
+                and: [ (existing at: 'quantity') = (order at: 'quantity') ] ] ])
+                ifFalse: [ self error: 'Invalid order journal transition' ] ].
         orders at: (order at: 'id') put: order ].
     journal := restored
 ! !
@@ -331,6 +337,16 @@ order: orderId
     self validateId: orderId.
     ^ (orders at: orderId ifAbsent: [ ^ nil ]) copy
 !
+pendingOrders
+    ^ ((orders keys sorted select: [ :id | ((orders at: id) at: 'status') = 'pending' ])
+        collect: [ :id | (orders at: id) copy ]) asArray
+!
+recover: orderId
+    | order |
+    self validateId: orderId.
+    order := orders at: orderId ifAbsent: [ self error: 'Unknown order ID' ].
+    ^ self place: (order at: 'sku') quantity: (order at: 'quantity') withId: orderId
+!
 place: sku quantity: quantity withId: orderId
     | existing reservation status order |
     self validateSku: sku quantity: quantity withId: orderId.
@@ -338,8 +354,13 @@ place: sku quantity: quantity withId: orderId
     existing ifNotNil: [
         ((existing at: 'sku') = sku and: [ (existing at: 'quantity') = quantity ])
             ifFalse: [ self error: 'Order ID already used for different items' ].
-        ^ existing copy ].
+        (existing at: 'status') ~= 'pending' ifTrue: [ ^ existing copy ] ].
     journal ifNotNil: [ journal checkWritable ].
+    existing ifNil: [
+        order := Dictionary newFrom: {
+            'id' -> orderId. 'sku' -> sku. 'quantity' -> quantity. 'status' -> 'pending' }.
+        journal ifNotNil: [ journal append: order ].
+        orders at: orderId put: order ].
     reservation := inventory reserve: sku quantity: quantity withId: orderId.
     status := reservation at: 'status'.
     (#('reserved' 'outOfStock') includes: status)

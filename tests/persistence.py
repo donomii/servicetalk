@@ -1,4 +1,4 @@
-"""Verify inventory recovery and single-writer ownership with real Pharo VMs."""
+"""Verify shop recovery and single-writer ownership with real Pharo VMs."""
 import concurrent.futures
 import json
 import os
@@ -211,18 +211,20 @@ class PersistenceTests(unittest.TestCase):
         finally:
             os.killpg(self.pids['inventory'], signal.SIGCONT)
         self.assertEqual(self.stock(), {'notebook': 8, 'pen': 25})
-        self.assertEqual(len(list(self.order_state.glob('*.json'))), 2)
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 4)
 
     def test_order_write_failure_after_reservation_recovers_by_same_id_retry(self):
         process = self.start()
         original = self.place('pen', 1, 'saved')
-        pending = self.order_state / 'receipt.pending'
-        pending.mkdir()
+        # The new intent is record 3; block publication of its completed outcome.
+        blocked_record = self.order_state / '4.json'
+        blocked_record.mkdir()
         self.assertEqual(self.place('notebook', 2, 'recover')[0], 503)
-        self.assertEqual(self.order('recover'), (200, {'result': None}))
+        expected_pending = (200, {'result': {'id': 'recover', 'sku': 'notebook', 'quantity': 2, 'status': 'pending'}})
+        self.assertEqual(self.order('recover'), expected_pending)
         self.assertEqual(send(self.ports['inventory'], 'reservation:', 'recover')[1]['result']['status'], 'reserved')
         self.assertEqual(self.stock(), {'notebook': 8, 'pen': 24})
-        pending.rmdir()
+        blocked_record.rmdir()
         # Once storage has failed, another new order must not even reserve inventory.
         self.assertEqual(self.place('pen', 1, 'blocked')[0], 503)
         self.assertEqual(send(self.ports['inventory'], 'reservation:', 'blocked'), (200, {'result': None}))
@@ -231,14 +233,14 @@ class PersistenceTests(unittest.TestCase):
         self.stop(process)
         self.start()
         self.assertEqual(self.order('saved'), original)
-        self.assertEqual(self.order('recover'), (200, {'result': None}))
-        recovered = self.place('notebook', 2, 'recover')
+        self.assertEqual(self.order('recover'), expected_pending)
+        recovered = send(self.ports['orders'], 'recover:', 'recover')
         self.assertEqual(recovered[0], 200)
         self.assertEqual(recovered[1]['result']['status'], 'confirmed')
         self.assertEqual(self.order('recover'), recovered)
         self.assertEqual(self.stock(), {'notebook': 8, 'pen': 24})
         self.assertEqual(len(list(self.state.glob('*.json'))), 2)
-        self.assertEqual(len(list(self.order_state.glob('*.json'))), 2)
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 4)
 
     def test_concurrent_order_duplicates_remain_unique_after_restart(self):
         process = self.start()
@@ -254,19 +256,126 @@ class PersistenceTests(unittest.TestCase):
             self.assertEqual(self.place('pen', 3, f'order-{i}')[0], 422)
         self.assertEqual(self.stock(), {'notebook': 10, 'pen': 19})
         self.assertEqual(len(list(self.state.glob('*.json'))), 3)
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 6)
+
+    def test_order_crash_preserves_intent_and_recovers_without_double_allocation(self):
+        process = self.start()
+        inventory_pid = self.pids['inventory']
+        os.killpg(inventory_pid, signal.SIGSTOP)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            response = pool.submit(self.place, 'notebook', 2, 'crashed')
+            try:
+                deadline = time.monotonic() + 5
+                while not (self.order_state / '1.json').exists() and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertTrue((self.order_state / '1.json').is_file())
+                self.assertEqual(json.loads((self.order_state / '1.json').read_text())['order']['status'], 'pending')
+                os.killpg(self.pids['orders'], signal.SIGKILL)
+            finally:
+                os.killpg(inventory_pid, signal.SIGCONT)
+            try:
+                response.result(timeout=10)
+            except OSError:
+                pass  # The killed service cannot return its response.
+        self.assertEqual(process.wait(timeout=12), 1)
+        self.start()
+        expected = {'id': 'crashed', 'sku': 'notebook', 'quantity': 2, 'status': 'pending'}
+        self.assertEqual(self.order('crashed'), (200, {'result': expected}))
+        self.assertEqual(send(self.ports['orders'], 'pendingOrders'), (200, {'result': [expected]}))
+        self.assertEqual(self.place('notebook', 3, 'crashed')[0], 422)
+        recovered = send(self.ports['orders'], 'recover:', 'crashed')
+        self.assertEqual(recovered, (200, {'result': dict(expected, status='confirmed')}))
+        self.assertEqual(send(self.ports['orders'], 'recover:', 'crashed'), recovered)
+        self.assertEqual(send(self.ports['orders'], 'pendingOrders'), (200, {'result': []}))
+        self.assertEqual(self.stock(), {'notebook': 8, 'pen': 25})
+        self.assertEqual(len(list(self.state.glob('*.json'))), 1)
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 2)
+
+    def test_intent_write_failure_does_not_contact_inventory(self):
+        process = self.start()
+        blocked = self.order_state / 'receipt.pending'
+        blocked.mkdir()
+        self.assertEqual(self.place('notebook', 2, 'unsaved')[0], 503)
+        self.assertEqual(self.order('unsaved'), (200, {'result': None}))
+        self.assertEqual(send(self.ports['orders'], 'pendingOrders'), (200, {'result': []}))
+        self.assertEqual(send(self.ports['inventory'], 'reservation:', 'unsaved'), (200, {'result': None}))
+        self.assertEqual(self.stock(), {'notebook': 10, 'pen': 25})
+        self.stop(process)
+        blocked.rmdir()
+        self.start()
+        self.assertEqual(send(self.ports['orders'], 'recover:', 'unsaved')[0], 422)
+        self.assertEqual(self.place('notebook', 2, 'unsaved')[0], 200)
+        self.assertEqual(self.stock(), {'notebook': 8, 'pen': 25})
+
+    def test_pending_list_and_recovery_of_both_outcomes_after_restart(self):
+        process = self.start()
+        os.killpg(self.pids['inventory'], signal.SIGSTOP)
+        try:
+            self.assertEqual(self.place('pen', 100, 'z-rejected')[0], 502)
+            self.assertEqual(self.place('notebook', 2, 'a-confirmed')[0], 502)
+        finally:
+            os.killpg(self.pids['inventory'], signal.SIGCONT)
+        self.stop(process)
+        self.start()
+        expected = [
+            {'id': 'a-confirmed', 'sku': 'notebook', 'quantity': 2, 'status': 'pending'},
+            {'id': 'z-rejected', 'sku': 'pen', 'quantity': 100, 'status': 'pending'},
+        ]
+        self.assertEqual(send(self.ports['orders'], 'pendingOrders'), (200, {'result': expected}))
+        # Recovery also works through the actual Smalltalk remote-object proxy.
+        script = self.path / 'recover.st'
+        script.write_text(f"""| orders confirmed rejected |
+orders := STRemoteObject at: 'http://127.0.0.1:{self.ports['orders']}'.
+orders pendingOrders size = 2 ifFalse: [ self error: 'Missing pending orders' ].
+confirmed := orders recover: 'a-confirmed'.
+rejected := orders recover: 'z-rejected'.
+(confirmed at: 'status') = 'confirmed' ifFalse: [ self error: 'Expected confirmed' ].
+(rejected at: 'reason') = 'outOfStock' ifFalse: [ self error: 'Expected outOfStock' ].
+orders pendingOrders isEmpty ifFalse: [ self error: 'Recovery incomplete' ].
+Smalltalk exitSuccess.
+""")
+        result = subprocess.run([str(ROOT / 'scripts/pharo'), 'st', '--no-source',
+                                 str(ROOT / 'src/ServiceTalk.st'), str(script)],
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.stock(), {'notebook': 8, 'pen': 25})
+        self.assertEqual(len(list(self.state.glob('*.json'))), 2)
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 4)
+
+    def test_completed_only_legacy_journal_accepts_new_pending_transitions(self):
+        process = self.start()
+        self.assertEqual(self.reserve('pen', 2, 'legacy')[0], 200)
+        self.stop(process)
+        legacy = {'id': 'legacy', 'sku': 'pen', 'quantity': 2, 'status': 'confirmed'}
+        (self.order_state / '1.json').write_text(json.dumps({'version': 1, 'order': legacy}))
+        process = self.start()
+        self.assertEqual(self.order('legacy'), (200, {'result': legacy}))
+        self.assertEqual(send(self.ports['orders'], 'recover:', 'legacy'), (200, {'result': legacy}))
+        current = self.place('notebook', 2, 'current')
+        self.assertEqual(current[0], 200)
+        self.stop(process)
+        self.start()
+        self.assertEqual(self.order('legacy'), (200, {'result': legacy}))
+        self.assertEqual(self.order('current'), current)
+        self.assertEqual(self.stock(), {'notebook': 8, 'pen': 23})
         self.assertEqual(len(list(self.order_state.glob('*.json'))), 3)
 
     def test_corrupt_order_journal_fails_startup_without_inventory_changes(self):
         order = {'id': 'x', 'sku': 'pen', 'quantity': 2, 'status': 'confirmed'}
         record = {'version': 1, 'order': order}
+        pending = {'version': 1, 'order': dict(order, status='pending')}
         cases = [
             {'1.json': '{'},
             {'2.json': json.dumps(record)},
             {'1.json': json.dumps(dict(record, version=99))},
             {'1.json': json.dumps(dict(record, order=dict(order, quantity=0)))},
-            {'1.json': json.dumps(dict(record, order=dict(order, status='pending')))},
+            {'1.json': json.dumps(dict(record, order=dict(order, status='unknown')))},
             {'1.json': json.dumps(dict(record, order=dict(order, status='rejected', reason='other')))},
             {'1.json': json.dumps(record), '2.json': json.dumps(record)},
+            {'1.json': json.dumps(pending), '2.json': json.dumps(pending)},
+            {'1.json': json.dumps(record), '2.json': json.dumps(pending)},
+            {'1.json': json.dumps(pending), '2.json': json.dumps(dict(record, order=dict(order, sku='notebook')))},
+            {'1.json': json.dumps(pending), '2.json': json.dumps(dict(record, order=dict(order, quantity=3)))},
             {'1.json': json.dumps({'version': 1, 'reservation': order})},
         ]
         for index, files in enumerate(cases):
@@ -291,7 +400,7 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(self.order('saved'), original)
         self.assertEqual(self.place('pen', 1, 'new')[0], 200)
         self.assertFalse(pending.exists())
-        self.assertEqual(len(list(self.order_state.glob('*.json'))), 2)
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 4)
         self.assertEqual(self.stock(), {'notebook': 10, 'pen': 23})
 
 

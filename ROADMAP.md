@@ -16,11 +16,11 @@ run; split the milestones below into smaller changes as needed.
    and reservations, with validation and concurrent-request integration tests.
 4. **Order workflow — complete.** A separate order service calls inventory over HTTP. An
    example client submits and retrieves orders, including out-of-stock results.
-5. **Durable state and duplicate handling.** Restarted services retain accepted
+5. **Durable state and duplicate handling — complete.** Restarted services retain accepted
    state. Repeating a request with the same identity does not reserve stock twice;
    partial failures have explicit recovery behavior.
-   Inventory receipts and completed order records survive process restarts;
-   persisting and explicitly recovering unfinished order requests is still pending.
+   Inventory receipts and pending/completed order records survive process restarts;
+   unfinished requests can be listed and explicitly recovered by their saved IDs.
 6. **Failure limits.** Bound outstanding work and time spent waiting. Demonstrate
    dependency outages, recovery, and safe retry rules without duplicating updates.
 7. **Inspection and diagnostics.** Service identity, dependency readiness, request
@@ -112,3 +112,16 @@ of production readiness or unlimited future feature work.
   required; existing public API/license references remain in [UPSTREAM.md](UPSTREAM.md).
   Next: persist unfinished order requests and make their recovery explicit;
   callers currently retain the original ID and payload and resubmit after repair.
+- **2026-12-29:** Added durable pending order intents before inventory calls, plus
+  `pendingOrders` and `recover:` messages. Restart restores unfinished payloads
+  without issuing automatic requests; explicit recovery retains the reservation
+  ID and completes either outcome without allocating twice. Journal replay checks
+  pending-to-completed transitions and accepts older completed-only records.
+  Four new tests cover a killed order VM with an outstanding request, intent-write
+  failure before inventory, both recovery outcomes through the Smalltalk proxy,
+  and journal compatibility; existing tests also cover outcome-write failure,
+  conflicting pending IDs, and invalid transitions. Validation: all 47 tests,
+  both end-to-end demos, and verification of all 377 upstream refs and 38,664
+  original commits passed. No new dependencies or external references were
+  required. Next: bounded outstanding work and failure
+  limits in milestone 6.

@@ -88,9 +88,13 @@ class OrderTests(unittest.TestCase):
             {'selector': 'catalog', 'arity': 0},
             {'selector': 'place:quantity:withId:', 'arity': 3},
             {'selector': 'order:', 'arity': 1},
+            {'selector': 'pendingOrders', 'arity': 0},
+            {'selector': 'recover:', 'arity': 1},
         ]}))
         self.assertEqual(send(self.ports['orders'], 'catalog'), send(self.ports['inventory'], 'catalog'))
         self.assertEqual(self.lookup('unknown'), (200, {'result': None}))
+        self.assertEqual(send(self.ports['orders'], 'pendingOrders'), (200, {'result': []}))
+        self.assertEqual(send(self.ports['orders'], 'recover:', 'unknown')[0], 422)
         for selector in ('initialize', 'validateId:', 'inventory:'):
             self.assertEqual(send(self.ports['orders'], selector, 'x')[0], 404)
 
@@ -128,12 +132,15 @@ class OrderTests(unittest.TestCase):
         for key in ('', 'x' * 101, None, True, 1, [], {}):
             self.assertEqual(self.lookup(key)[0], 422)
         self.assertEqual(send(self.ports['orders'], 'place:quantity:withId:', 'pen', 1)[0], 400)
+        self.assertEqual(self.lookup('bad'), (200, {'result': None}))
         # Unknown SKUs are rejected by inventory and surface as downstream errors.
         self.assertEqual(self.place('missing', 1, 'bad')[0], 502)
-        self.assertEqual(self.lookup('bad'), (200, {'result': None}))
+        self.assertEqual(self.lookup('bad'), (200, {'result': {
+            'id': 'bad', 'sku': 'missing', 'quantity': 1, 'status': 'pending'}}))
         self.assertEqual(send(self.ports['inventory'], 'reservation:', 'bad'), (200, {'result': None}))
         self.assertEqual(self.stock(), {'notebook': 10, 'pen': 25})
-        self.assertEqual(self.place('pen', 1, 'bad')[1]['result']['status'], 'confirmed')
+        self.assertEqual(self.place('pen', 1, 'bad')[0], 422)
+        self.assertEqual(self.place('pen', 1, 'corrected-id')[1]['result']['status'], 'confirmed')
 
     def test_inventory_timeout_does_not_become_rejection_and_retry_recovers(self):
         completed = self.place('notebook', 2, 'completed')
@@ -144,7 +151,8 @@ class OrderTests(unittest.TestCase):
             code, body = self.place('notebook', 2, 'retry-me')
             self.assertEqual(code, 502, body)
             self.assertLess(time.monotonic() - started, 5)
-            self.assertEqual(self.lookup('retry-me'), (200, {'result': None}))
+            self.assertEqual(self.lookup('retry-me'), (200, {'result': {
+                'id': 'retry-me', 'sku': 'notebook', 'quantity': 2, 'status': 'pending'}}))
             self.assertEqual(self.lookup('completed'), completed)
             self.assertEqual(self.place('notebook', 2, 'completed'), completed)
             self.assertEqual(request(self.ports['orders'], '/health', 'GET')[0], 200)

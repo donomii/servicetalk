@@ -17,7 +17,7 @@ role caseOf: {
         receiver := STOrders at:
             (environment at: 'ST_PEER' ifAbsent: [ 'http://127.0.0.1:19181' ]).
         environment at: 'ST_DATA_DIR' ifPresent: [ :directory | receiver restoreFrom: directory ].
-        selectors := #(catalog place:quantity:withId: order:) ]
+        selectors := #(catalog place:quantity:withId: order: pendingOrders recover:) ]
 } otherwise: [ self error: 'Role must be counter, facade, inventory or orders' ].
 service := STService on: receiver exports: selectors port: port.
 Stdio stdout nextPutAll: role , ' listening on http://127.0.0.1:' , port asString; lf; flush.
