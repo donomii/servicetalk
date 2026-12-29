@@ -36,3 +36,13 @@ invoke: selector arguments: arguments
         pause wait ].
     ^ super invoke: selector arguments: arguments
 ! !
+
+STGatedMailboxService subclass: #STDeadlineMailboxService
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'ServiceTalk-Tests'!
+
+!STDeadlineMailboxService methodsFor: 'test deadline'!
+queueWaitMilliseconds
+    ^ 30
+! !

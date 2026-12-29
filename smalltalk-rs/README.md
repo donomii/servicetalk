@@ -320,11 +320,13 @@ python3 tests/rust_processes.py
 
 Its fixture starts the mailbox setup from `STService startOn:` without opening a
 listener. **`enqueue:arguments:`, admission, invocation/JSON and `stop` are inherited
-unchanged.** Eighteen scenarios agree with independent Pharo and explicit outcomes.
+from the shared application.** Twenty scenarios agree with independent Pharo and explicit outcomes.
 Forty concurrent callers produce 32 successful calls and eight 503 busy replies.
 A gated worker verifies that health/capabilities and invalid envelopes bypass
 the mailbox; cancelling a caller retains its slot until its accepted work finishes.
-Receiver errors release slots and subsequent calls succeed. This is in-process
+Receiver errors release slots and subsequent calls succeed. Queued expiry skips
+execution and retains a bounded tombstone until drained; running work outlives
+the queue timer. This is in-process
 service concurrency, not HTTP server/disconnection acceptance.
 
 Sixteen Rust tests additionally cover safe-point progress, child fault diagnostics,
@@ -429,9 +431,9 @@ ST_MIXED_TESTS=1 python3 tests/rust_persistence.py
 
 The target runs seven focused server cases, three direct persistence cases
 and eight native cluster cases (three optional Pharo comparison cases are
-skipped by default), plus all 50 existing
-integration/configuration/inventory/orders/persistence/admission tests on Rust.
-All 50 original tests still pass on the default Pharo backend.
+skipped by default), plus all 50 original
+integration/configuration/inventory/orders/persistence/admission tests and four
+queue-deadline cases on Rust. All 54 wire cases pass on the default Pharo backend.
 SIGINT/SIGTERM use normal OS process termination; the existing supervisor cleans
 up its child processes. The native supervision section documents the Linux x86-64 supervisor and
 signal adapter. TLS, keep-alive/pipelining, Expect/100-continue, compression,
@@ -664,7 +666,7 @@ ST_ROLE=inventory ST_PORT=19181 ST_DATA_DIR=.data/rust-inventory \
   ./smalltalk-rs/target/debug/smalltalk-rs serve
 ```
 
-`serve` embeds unchanged ServiceTalk.st and serve.st; client commands embed their
+`serve` embeds the shared ServiceTalk.st and original serve.st; client commands embed their
 unchanged Smalltalk scripts. A client URL is supplied through an image-local
 ST_URL override, shared with that image's Smalltalk processes and isolated from
 the OS environment and other runtimes. `demo` selects free ports in the existing
@@ -719,7 +721,15 @@ Readiness status behavior is compared with Pharo. Signal/cleanup tests also pass
 in an optimized release build; the resulting GNU_STACK is non-executable.
 
 This delivers the native launch milestone, not full language compatibility or
-all original example acceptance work. Queue-wait deadlines and inspection/
+all original example acceptance work. Queue-wait cancellation is now implemented
+in shared `STService` Smalltalk with the existing timed semaphore primitive. The
+one-second timer cancels only queued work; the atomic worker/caller transition
+prevents late execution after an explicit queue-expiry 503. Canceled entries hold
+slots until drained, so repeated retries remain bounded. Running work completes
+without a queue execution deadline. Four `tests/queue_deadlines.py` HTTP cases on
+each backend cover saturation, tombstones, disconnected queued callers, receiver
+errors, completion before expiry, and same-ID order recovery. Capacity-only
+fixtures use a longer test policy to isolate admission from expiration. Inspection/
 correlation/diagnostics from the original roadmap remain planned Smalltalk work;
 existing HTTP/JSON/journal, arena, numeric and durability limits still apply.
 
@@ -760,7 +770,7 @@ class-side/category metadata. Fourteen parser unit tests also check explicit
 expected trees, malformed input, byte offsets, and excessive nesting. These are
 syntax checks; they do not establish execution compatibility.
 
-The execution suite loads the unchanged service definitions and original test
+The execution suite loads the shared service definitions and original test
 objects in independent Rust and Pharo runtimes. It compares 137 results and 29
 failures, covering local counter and inventory state/validation, dictionary copies,
 equal-key lookup, nil values, custom equality, sorting, reservation deduplication,
@@ -776,7 +786,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (22 files, 7,852 spans and 280 declarations total).
+the lexical/parser comparisons (22 files, 7,991 spans and 284 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -801,10 +811,10 @@ original routing and JSON responses, export checks, status mapping, filter/searc
 semantics and pending-order defensive copies. The separate dispatcher suite
 compares 78 scenarios with explicit expectations and independent Pharo objects;
 it replaces only the mailbox handoff and opens no listener.
-Sixteen process tests and eighteen differential process/mailbox scenarios are
+Seventeen process tests and twenty differential process/mailbox scenarios are
 described above. Ten HTTP server tests, seven file/core tests, six configuration/path tests,
 four native supervision tests and added GET/environment coverage bring the total
-to 126 Rust tests. The separate Rust server target reuses all 50 existing wire tests.
+to 126 Rust tests. The separate Rust server target runs 54 shared wire tests.
 `tests/rust_files.py` compares six file/collection results, four failures and
 final file bytes with independent Pharo; mixed persistence tests replay each
 backend's journals and check mutual exclusion in both directions.
