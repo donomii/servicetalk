@@ -1,5 +1,10 @@
 "Original smalltalk-rs core subset. No third-party implementation is embedded.
  Dictionary uses linear association lookup; iteration order is not a contract."
+Object subclass: #STONJSON
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
 Object subclass: #Exception
     instanceVariableNames: 'messageText'
     classVariableNames: ''

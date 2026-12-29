@@ -1,11 +1,11 @@
 use std::{env, fs, process::ExitCode};
 
 const USAGE: &str =
-    "usage: smalltalk-rs {lex|parse|parse-method|parse-file|eval|run} FILE [FILE...]";
+    "usage: smalltalk-rs {lex|parse|parse-method|parse-file|eval|run|run-json} FILE [FILE...]";
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    if args.len() >= 2 && (args[0] == "eval" || args[0] == "run") {
+    if args.len() >= 2 && (args[0] == "eval" || args[0] == "run" || args[0] == "run-json") {
         let mut runtime = smalltalk_rs::runtime::Runtime::new();
         let mut result = smalltalk_rs::runtime::Value::Nil;
         if args[0] == "eval" && args.len() != 2 {
@@ -20,10 +20,13 @@ fn run() -> Result<(), String> {
             }
             .map_err(|e| e.to_string())?;
         }
-        println!(
-            "{}",
-            runtime.value_json(&result).map_err(|e| e.to_string())?
-        );
+        let output = if args[0] == "run-json" {
+            runtime.json_stringify(&result)
+        } else {
+            runtime.value_json(&result)
+        }
+        .map_err(|e| e.to_string())?;
+        println!("{output}");
         return Ok(());
     }
     if args.len() != 2 {

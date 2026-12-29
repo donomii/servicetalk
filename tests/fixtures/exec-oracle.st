@@ -9,6 +9,7 @@ encode: value
     value isNil ifTrue: [ ^ { 'nil' } ].
     (value == true or: [ value == false ]) ifTrue: [ ^ { 'boolean'. value asString } ].
     value isInteger ifTrue: [ ^ { 'integer'. value asString } ].
+    value isFloat ifTrue: [ ^ { 'float-bits'. value asIEEE64BitWord asString } ].
     value isSymbol ifTrue: [ ^ { 'symbol'. value asString } ].
     value isString ifTrue: [ ^ { 'string'. value } ].
     value isCharacter ifTrue: [ ^ { 'character'. value asString } ].

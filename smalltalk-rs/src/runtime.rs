@@ -2,6 +2,7 @@
 //! owned by one runtime arena; garbage collection and service facilities follow.
 
 mod exceptions;
+mod json;
 mod primitives;
 
 use crate::parser::{self, Declaration, Expr, Literal, Message, Method, Sequence};
@@ -15,6 +16,8 @@ pub enum Value {
     Nil,
     Boolean(bool),
     Integer(i64),
+    /// IEEE-754 binary64 bits. JSON supplies floats; source syntax/math pending.
+    Float(u64),
     Character(char),
     Symbol(String),
     Reference(usize),
@@ -172,6 +175,7 @@ impl Runtime {
             ("Number", Some("Object")),
             ("Integer", Some("Number")),
             ("SmallInteger", Some("Integer")),
+            ("Float", Some("Number")),
             ("Character", Some("Object")),
             ("String", Some("Object")),
             ("Symbol", Some("String")),
@@ -383,6 +387,7 @@ impl Runtime {
 
     fn literal_inner(&mut self, literal: &Literal) -> Answer {
         Ok(match literal {
+            Literal::FloatBits(bits) => Value::Float(*bits),
             Literal::Nil => Value::Nil,
             Literal::Boolean(b) => Value::Boolean(*b),
             Literal::Integer(n) => Value::Integer(
@@ -602,6 +607,7 @@ impl Runtime {
             Value::Boolean(true) => "True",
             Value::Boolean(false) => "False",
             Value::Integer(_) => "SmallInteger",
+            Value::Float(_) => "Float",
             Value::Character(_) => "Character",
             Value::Symbol(_) => "Symbol",
             Value::Class(id) => return *id,
@@ -739,6 +745,7 @@ impl Runtime {
             Value::Nil => Literal::Nil,
             Value::Boolean(b) => Literal::Boolean(*b),
             Value::Integer(n) => Literal::Integer(n.to_string()),
+            Value::Float(bits) => Literal::FloatBits(*bits),
             Value::Character(c) => Literal::Character(*c),
             Value::Symbol(s) => Literal::Symbol(s.clone()),
             Value::Reference(id) => {

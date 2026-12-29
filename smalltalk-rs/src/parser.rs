@@ -5,6 +5,8 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Literal {
+    /// IEEE-754 bits for runtime inspection; float source syntax is still pending.
+    FloatBits(u64),
     Integer(String),
     String(String),
     Symbol(String),

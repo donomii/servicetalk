@@ -1,6 +1,7 @@
-//! Source tokens and syntax trees for smalltalk-rs; execution is a later stage.
+//! Original smalltalk-rs syntax, execution, and service data facilities.
 //! Written for this project; uses only the Rust standard library.
 
+pub mod json;
 pub mod parser;
 pub mod runtime;
 pub mod syntax_json;
