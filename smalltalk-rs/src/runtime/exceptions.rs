@@ -10,12 +10,12 @@ impl Runtime {
                 // Execution faults become ordinary Error instances once. Keep
                 // unhandled exceptions and interpreter limits separate so they
                 // cannot be signalled repeatedly while unwinding Rust frames.
-                let Some(&class) = self.globals.get("Error") else {
+                let Some(&class) = self.heap.globals.get("Error") else {
                     return Err(Signal::Error(error)); // bootstrap/compile failure
                 };
                 let message = self.allocate(Object::String(error.0));
-                let mut slots = vec![Value::Nil; self.classes[class].slots.len()];
-                let index = self.classes[class]
+                let mut slots = vec![Value::Nil; self.heap.classes[class].slots.len()];
+                let index = self.heap.classes[class]
                     .slots
                     .iter()
                     .position(|s| s == "messageText")
@@ -32,7 +32,7 @@ impl Runtime {
         let Value::Class(class) = filter else {
             return Err(failure("Expected exception class"));
         };
-        if !self.inherits(class, self.globals["Exception"]) {
+        if !self.inherits(class, self.heap.globals["Exception"]) {
             return Err(failure("Expected Exception subclass"));
         }
         let id = self.next_handler;
@@ -56,7 +56,8 @@ impl Runtime {
     pub(super) fn raise_exception(&mut self, exception: Value) -> Answer {
         self.tick()?;
         let class = self.class_of(&exception);
-        if !self.inherits(class, self.globals["Exception"]) || matches!(exception, Value::Class(_))
+        if !self.inherits(class, self.heap.globals["Exception"])
+            || matches!(exception, Value::Class(_))
         {
             return Err(failure("Expected exception instance"));
         }

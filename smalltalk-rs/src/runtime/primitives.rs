@@ -23,7 +23,7 @@ impl Runtime {
             if id == expected {
                 return true;
             }
-            next = self.classes[id].parent;
+            next = self.heap.classes[id].parent;
         }
         false
     }
@@ -58,7 +58,7 @@ impl Runtime {
             if !seen.insert((*a, *b)) {
                 return Err(failure("Cyclic array equality is not supported"));
             }
-            let result = match (self.objects[*a].clone(), self.objects[*b].clone()) {
+            let result = match (self.heap.objects[*a].clone(), self.heap.objects[*b].clone()) {
                 (Object::Array(a, _), Object::Array(b, _)) => {
                     if a.len() != b.len() {
                         false
@@ -95,10 +95,10 @@ impl Runtime {
         Ok(false)
     }
 
-    fn block_arity(&self, block: &Value) -> Result<usize, Signal> {
+    pub(super) fn block_arity(&self, block: &Value) -> Result<usize, Signal> {
         if let Value::Reference(id) = block {
-            if let Object::Closure { code, .. } = self.objects[*id] {
-                return Ok(self.codes[code].arguments.len());
+            if let Object::Closure { code, .. } = self.heap.objects[*id] {
+                return Ok(self.heap.codes[code].arguments.len());
             }
         }
         Err(failure("Expected block"))
@@ -116,7 +116,7 @@ impl Runtime {
     fn size(&self, value: &Value) -> Option<usize> {
         match value {
             Value::Symbol(s) => Some(s.chars().count()),
-            Value::Reference(id) => match &self.objects[*id] {
+            Value::Reference(id) => match &self.heap.objects[*id] {
                 Object::String(s) => Some(s.chars().count()),
                 Object::Array(v, _) => Some(v.len()),
                 Object::Bytes(v, _) => Some(v.len()),
@@ -141,13 +141,16 @@ impl Runtime {
         selector: &str,
         arguments: &[Value],
     ) -> Option<Answer> {
+        if let Some(answer) = self.process_primitive(&receiver, selector, arguments) {
+            return Some(answer);
+        }
         // Returning None lets normal doesNotUnderstand: dispatch handle the send.
         macro_rules! answer {
             ($body:block) => {
                 return Some((|| -> Answer { $body })())
             };
         }
-        let object_protocol = self.inherits(self.class_of(&receiver), self.globals["Object"]);
+        let object_protocol = self.inherits(self.class_of(&receiver), self.heap.globals["Object"]);
         match selector {
             "==" | "~~" => answer!({
                 arity(arguments, 1)?;
@@ -246,7 +249,10 @@ impl Runtime {
             "copy" if object_protocol => answer!({
                 arity(arguments, 0)?;
                 if let Value::Reference(id) = receiver {
-                    let object = match self.objects[id].clone() {
+                    let object = match self.heap.objects[id].clone() {
+                        Object::Process(_) | Object::Semaphore { .. } | Object::Queue { .. } => {
+                            return Err(failure("Copying scheduler resources is unsupported"));
+                        }
                         Object::Array(values, _) => Object::Array(values, false),
                         Object::Bytes(values, _) => Object::Bytes(values, false),
                         other => other,
@@ -314,7 +320,7 @@ impl Runtime {
                     return Ok(Value::Character(text.chars().nth(index).unwrap()));
                 }
                 if let Value::Reference(id) = receiver {
-                    return Ok(match &self.objects[id] {
+                    return Ok(match &self.heap.objects[id] {
                         Object::Array(values, _) => values[index].clone(),
                         Object::Bytes(values, _) => Value::Integer(values[index] as i64),
                         _ => unreachable!(),
@@ -324,7 +330,7 @@ impl Runtime {
             }),
             "at:put:"
                 if self.array(&receiver).is_ok()
-                    || matches!(&receiver, Value::Reference(id) if matches!(self.objects[*id], Object::Bytes(_, _))) =>
+                    || matches!(&receiver, Value::Reference(id) if matches!(self.heap.objects[*id], Object::Bytes(_, _))) =>
             {
                 answer!({
                     arity(arguments, 2)?;
@@ -332,7 +338,7 @@ impl Runtime {
                     let Value::Reference(id) = receiver else {
                         unreachable!()
                     };
-                    match &mut self.objects[id] {
+                    match &mut self.heap.objects[id] {
                         Object::Array(values, false) => values[index] = arguments[1].clone(),
                         Object::Bytes(values, false) => {
                             values[index] = u8::try_from(Self::integer(&arguments[1])?)
@@ -351,7 +357,7 @@ impl Runtime {
                 };
                 let size = self.size(&receiver).unwrap();
                 for index in 0..size {
-                    let Object::Array(values, _) = &self.objects[id] else {
+                    let Object::Array(values, _) = &self.heap.objects[id] else {
                         unreachable!()
                     };
                     let item = values[index].clone();
@@ -372,7 +378,9 @@ impl Runtime {
         }
 
         if let Value::Class(class) = receiver {
-            if self.globals.get("STHttpTransport") == Some(&class) && selector == "requestPath:" {
+            if self.heap.globals.get("STHttpTransport") == Some(&class)
+                && selector == "requestPath:"
+            {
                 answer!({
                     arity(arguments, 1)?;
                     let path = crate::http::request_path(&self.string(&arguments[0])?)
@@ -380,7 +388,7 @@ impl Runtime {
                     Ok(self.allocate(Object::String(path)))
                 });
             }
-            if self.globals.get("STHttpTransport") == Some(&class)
+            if self.heap.globals.get("STHttpTransport") == Some(&class)
                 && selector == "post:body:timeout:"
             {
                 answer!({
@@ -391,24 +399,27 @@ impl Runtime {
                     if !(1..=300).contains(&seconds) {
                         return Err(failure("HTTP timeout must be 1..300 seconds"));
                     }
-                    let response = crate::http::post(
-                        &url,
-                        body.as_bytes(),
-                        std::time::Duration::from_secs(seconds as u64),
-                    )
-                    .map_err(|e| failure(e.to_string()))?;
+                    let response = self
+                        .without_heap(|| {
+                            crate::http::post(
+                                &url,
+                                body.as_bytes(),
+                                std::time::Duration::from_secs(seconds as u64),
+                            )
+                        })?
+                        .map_err(|e| failure(e.to_string()))?;
                     let text = String::from_utf8(response.body)
                         .map_err(|_| failure("HTTP JSON response is not UTF-8"))?;
                     let contents = self.allocate(Object::String(text));
                     self.send(
-                        Value::Class(self.globals["ZnResponse"]),
+                        Value::Class(self.heap.globals["ZnResponse"]),
                         "code:contents:",
                         vec![Value::Integer(response.status as i64), contents],
                         None,
                     )
                 });
             }
-            if self.globals.get("STONJSON") == Some(&class) {
+            if self.heap.globals.get("STONJSON") == Some(&class) {
                 match selector {
                     "fromString:" => answer!({
                         arity(arguments, 1)?;
@@ -425,7 +436,7 @@ impl Runtime {
             if selector == "name" {
                 answer!({
                     arity(arguments, 0)?;
-                    Ok(Value::Symbol(self.classes[class].name.clone()))
+                    Ok(Value::Symbol(self.heap.classes[class].name.clone()))
                 });
             }
             if selector == "subclass:instanceVariableNames:classVariableNames:package:" {
@@ -434,14 +445,14 @@ impl Runtime {
                     let Value::Symbol(name) = &arguments[0] else {
                         return Err(failure("Expected class name symbol"));
                     };
-                    if self.globals.contains_key(name) {
+                    if self.heap.globals.contains_key(name) {
                         return Err(failure("Class already exists"));
                     }
                     if !self.string(&arguments[2])?.trim().is_empty() {
                         return Err(failure("Class variables are not implemented"));
                     }
                     self.string(&arguments[3])?;
-                    let mut slots = self.classes[class].slots.clone();
+                    let mut slots = self.heap.classes[class].slots.clone();
                     for slot in self.string(&arguments[1])?.split_whitespace() {
                         if slots.iter().any(|name| name == slot)
                             || matches!(
@@ -471,7 +482,15 @@ impl Runtime {
                     if !(0..=1_000_000).contains(&size) {
                         return Err(failure("Indexed allocation size must be 0..1000000"));
                     }
-                    let value = match self.classes[class].name.as_str() {
+                    let value = match self.heap.classes[class].name.as_str() {
+                        "Semaphore" if selector != "new:" => self.allocate(Object::Semaphore {
+                            excess: 0,
+                            waiters: VecDeque::new(),
+                        }),
+                        "SharedQueue" if selector != "new:" => self.allocate(Object::Queue {
+                            items: VecDeque::new(),
+                            waiters: VecDeque::new(),
+                        }),
                         "Array" => {
                             self.allocate(Object::Array(vec![Value::Nil; size as usize], false))
                         }
@@ -484,7 +503,7 @@ impl Runtime {
                         }
                         _ => self.allocate(Object::Instance {
                             class,
-                            slots: vec![Value::Nil; self.classes[class].slots.len()],
+                            slots: vec![Value::Nil; self.heap.classes[class].slots.len()],
                         }),
                     };
                     if selector == "new" {
@@ -494,7 +513,7 @@ impl Runtime {
                     }
                 });
             }
-            if class == self.globals["Array"]
+            if class == self.heap.globals["Array"]
                 && !arguments.is_empty()
                 && selector == "with:".repeat(arguments.len())
             {
@@ -630,14 +649,14 @@ impl Runtime {
 
         if let Value::Reference(id) = receiver {
             if matches!(selector, "signal" | "pass")
-                && self.inherits(self.class_of(&receiver), self.globals["Exception"])
+                && self.inherits(self.class_of(&receiver), self.heap.globals["Exception"])
             {
                 answer!({
                     arity(arguments, 0)?;
                     self.raise_exception(receiver)
                 });
             }
-            match self.objects[id].clone() {
+            match self.heap.objects[id].clone() {
                 Object::Closure { .. } => match selector {
                     "on:do:" => answer!({
                         arity(arguments, 2)?;

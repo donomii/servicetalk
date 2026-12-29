@@ -14,7 +14,8 @@ Its original HTTP client now runs the unchanged Smalltalk remote proxy against
 Pharo peers; try the [mixed-runtime counter example](smalltalk-rs/README.md#outbound-http).
 The original request router and dispatcher also run in
 [in-process compatibility tests](smalltalk-rs/README.md#request-routing-and-dispatch),
-with mailbox scheduling and the socket listener still pending.
+and the [original mailbox and admission logic](smalltalk-rs/README.md#processes-and-the-service-mailbox)
+now run with real Smalltalk processes. The socket listener remains pending.
 The Pharo implementation and commands below remain the runnable cluster reference.
 New increments are submitted as PRs for review; see the
 [migration roadmap](smalltalk-rs/ROADMAP.md).

@@ -1,5 +1,43 @@
 "Original smalltalk-rs core subset. No third-party implementation is embedded.
  Dictionary uses linear association lookup; iteration order is not a contract."
+Object subclass: #Process
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #ProcessorScheduler
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #Semaphore
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #SharedQueue
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
+!ProcessorScheduler methodsFor: 'priorities'!
+userBackgroundPriority
+    ^ 30
+!
+userSchedulingPriority
+    ^ 40
+!
+activePriority
+    ^ self activeProcess priority
+! !
+
+!BlockClosure methodsFor: 'processes'!
+fork
+    ^ self forkAt: Processor activePriority
+! !
+
+!Semaphore class methodsFor: 'creation'!
+forMutualExclusion
+    ^ self new signal; yourself
+! !
+
 Object subclass: #STONJSON
     instanceVariableNames: ''
     classVariableNames: ''

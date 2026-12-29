@@ -6,11 +6,12 @@ projects, parser generators, HTTP frameworks, or JSON packages. The existing
 Smalltalk service programs remain the application; Rust will implement the
 language, object model, and runtime facilities they need.
 
-**Current stage: execution, core collections, JSON, HTTP client, and local request dispatch.**
+**Current stage: execution, JSON, HTTP client, request dispatch and service mailbox.**
 It runs the original counter/inventory locally and the original remote proxy,
 facade and in-memory order methods against Pharo peers. The unchanged request
-router and dispatcher also execute with a synchronous test boundary. Inbound
-socket services, the service scheduler, and persistence are still pending. The Pharo commands
+router and dispatcher execute, and the original mailbox/admission code runs with
+Smalltalk processes and synchronization. Inbound socket services and persistence
+are still pending. The Pharo commands
 remain the runnable cluster implementation during migration. Pharo is a
 development comparison oracle, not linked to or invoked by the Rust binary.
 Its vendored history and notices remain intact.
@@ -224,7 +225,7 @@ JSON client requires a UTF-8 body; the public `http::post` API returns body byte
 DNS hostnames, TLS, proxies/authentication, redirects/retries, compression,
 connection reuse, arbitrary Zinc APIs and the HTTP server are unsupported.
 These are development transport limits and a documented subset, not a complete
-HTTP framework. Server admission/concurrency and journal I/O remain separate
+HTTP framework. Server wire integration and journal I/O remain separate
 migration stages. Successful placement/lookup/repeat/recover and retained pending
 intent are tested locally on Rust with a Pharo inventory peer. Array filtering
 now also enables the unchanged pending-order listing in local compatibility tests.
@@ -277,15 +278,80 @@ These objects are an embedding boundary, not a wire HTTP request parser.
 The existing service body check remains **4096 Smalltalk characters**, including
 Unicode; the transport's separate byte limits must not silently replace it.
 
-This increment opens no inbound socket and starts no service worker. It does not
-test the original mailbox, admission cap, concurrent calls, listener lifecycle,
-headers/content types on the wire, or journals. Those remain required before a
-Rust-only cluster can be accepted. The Pharo launchers and both demos are unchanged.
+This request-only suite opens no inbound socket and starts no service worker.
+Mailbox/admission coverage is separate below. Listener lifecycle, wire headers
+and content types, and journals remain required before a Rust-only cluster can
+be accepted. The Pharo launchers and both demos are unchanged.
 The public API references are the preserved upstream
 [`ZnRequest`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnRequest.class.st),
 [`ZnMessage`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnMessage.class.st),
 [`ZnResponse`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnResponse.class.st),
 and [`ZnUrl`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-Resource-Meta-Core/ZnUrl.class.st).
+
+## Processes and the service mailbox
+
+`BlockClosure fork` / `forkAt:`, `Processor activeProcess`, priorities and `yield`,
+`Process terminate` / `isTerminated`, counting semaphores, timed waits, mutex
+`critical:`, and blocking FIFO `SharedQueue` now execute on Rust. Process stacks
+use original interpreter execution on standard-library threads. **Only one
+process owns the shared heap at a time**; the complete arena moves between them
+at waits/yields and interpreter safe points. There is no unsafe Rust, external
+scheduler, or copied VM implementation. Captured cells and object identities stay
+shared; handlers, return homes and execution stacks stay local to each process.
+Nonlocal returns cannot jump into another process.
+
+Ready processes run at the highest priority, FIFO within a priority. Equal-priority
+processes rotate at explicit yields or 256-step safe points. A semaphore wait
+suspends without polling, and signals wake FIFO waiters. `critical:` installs
+native cleanup atomically with acquiring its permit, avoiding cancellation gaps.
+Termination is synchronous for child processes: it unwinds the child's active
+`ensure:` blocks, removes resource waiters and returns reserved mutex permits.
+Unhandled child faults are retained by `Runtime::process_failures()` and do not
+enter a parent's exception handlers. Outbound HTTP releases arena ownership while
+the socket operation waits, so other Smalltalk processes can continue. It
+reacquires ownership before constructing Smalltalk response/error objects.
+
+Run the process/mailbox comparison:
+
+```sh
+python3 tests/rust_processes.py
+```
+
+Its fixture starts the mailbox setup from `STService startOn:` without opening a
+listener. **`enqueue:arguments:`, admission, invocation/JSON and `stop` are inherited
+unchanged.** Eighteen scenarios agree with independent Pharo and explicit outcomes.
+Forty concurrent callers produce 32 successful calls and eight 503 busy replies.
+A gated worker verifies that health/capabilities and invalid envelopes bypass
+the mailbox; cancelling a caller retains its slot until its accepted work finishes.
+Receiver errors release slots and subsequent calls succeed. This is in-process
+service concurrency, not HTTP server/disconnection acceptance.
+
+Sixteen Rust tests additionally cover safe-point progress, child fault diagnostics,
+queue reuse after cancelling a reader, bounded shutdown, and continued execution
+during a delayed HTTP reply. The pinned Pharo oracle did not reliably reuse the
+queue after that reader cancellation; only its cleanup/termination and queued
+item count are compared. Positive timeout waits avoid zero-deadline races in the
+reference VM. `waitTimeoutMilliseconds:` returns true on timeout, false on signal;
+Rust checks an immediately available permit before its zero-timeout deadline.
+
+This is a bounded process subset: priorities 1..80, 128 live processes including
+the embedding process, 8 MiB host stacks, queues up to 1,000,000 items, and integer
+timeouts 0..300,000 ms. Negative timeouts are rejected, rather than Pharo's clamp.
+The default 100,000-step budget applies per external call or blocked-process turn;
+ordinary yields do not reset it. Limits can prevent ensured Smalltalk cleanup.
+Process records/heap allocations are retained until runtime drop; GC, general
+suspend/resume, priority mutation, copying scheduler resources and the broader
+process API remain pending; resource copies fail explicitly.
+Background work requires a driven interpreter, not an idle embedding handle.
+Dropping the root cancels and joins its workers; shutdown rejects cleanup that
+would block again. Native HTTP cancellation waits for its existing I/O deadline
+before unwinding, rather than interrupting an OS socket operation asynchronously.
+
+Public behavioral API references are the preserved upstream
+[`Semaphore`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Kernel/Semaphore.class.st),
+[`Process`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Kernel/Process.class.st),
+[`ProcessorScheduler`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Kernel/ProcessorScheduler.class.st)
+and [`SharedQueue`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Collections-Sequenceable/SharedQueue.class.st).
 
 The original execution layer compiles syntax trees to internal node/code indices
 and interprets actual Smalltalk messages. It supports declared instance fields,
@@ -361,7 +427,7 @@ This is still a partial runtime:
   These development limits report errors; they are not a hardened resource sandbox.
 
 The embedding API is `runtime::Runtime::{eval, load_file, send_message, value_json,
-json_parse, json_stringify}`.
+json_parse, json_stringify, process_failures}`.
 Values and arena handles must be used only with the runtime that produced them.
 No code path calls another interpreter or embeds hardcoded counter/shop behavior.
 
@@ -376,7 +442,8 @@ python3 tests/rust_exec.py
 python3 tests/rust_json.py
 python3 tests/rust_http.py
 python3 tests/rust_dispatch.py
-# Or run Rust unit tests and all six comparison suites: make test-rust
+python3 tests/rust_processes.py
+# Or run Rust unit tests and all seven comparison suites: make test-rust
 ```
 
 The lexical test finds every `.st` file under `src`, `smalltalk-rs/src`, `scripts`, `examples`, and `tests/fixtures`, scans
@@ -408,7 +475,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (18 files, 6,057 spans and 210 declarations total).
+the lexical/parser comparisons (19 files, 6,257 spans and 225 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -433,7 +500,8 @@ original routing and JSON responses, export checks, status mapping, filter/searc
 semantics and pending-order defensive copies. The separate dispatcher suite
 compares 78 scenarios with explicit expectations and independent Pharo objects;
 it replaces only the mailbox handoff and opens no listener.
-There are 81 Rust tests in total. Pharo remains comparison tooling/peer only.
+Sixteen process tests and eighteen differential process/mailbox scenarios are
+described above. There are 97 Rust tests in total. Pharo remains comparison tooling/peer only.
 
 The oracle calls the existing Pharo
 [`OCScanner scanTokens:` API](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/AST-Core/OCScanner.class.st); no scanner
