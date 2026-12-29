@@ -1,6 +1,6 @@
 {
   "services": [
     {"name": "inventory", "role": "inventory", "port": 19181, "data_dir": "../.data/inventory"},
-    {"name": "orders", "role": "orders", "port": 19182, "peer": "inventory"}
+    {"name": "orders", "role": "orders", "port": 19182, "peer": "inventory", "data_dir": "../.data/orders"}
   ]
 }

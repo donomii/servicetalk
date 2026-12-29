@@ -31,12 +31,17 @@ Object subclass: #STCounterFacade
     package: 'ServiceTalk'!
 
 Object subclass: #STInventory
-    instanceVariableNames: 'products reservations stateDirectory journalSequence storageFailed'
+    instanceVariableNames: 'products reservations journal'
     classVariableNames: ''
     package: 'ServiceTalk'!
 
 Object subclass: #STOrders
-    instanceVariableNames: 'inventory orders'
+    instanceVariableNames: 'inventory orders journal'
+    classVariableNames: ''
+    package: 'ServiceTalk'!
+
+Object subclass: #STJournal
+    instanceVariableNames: 'directory sequence failed recordKey'
     classVariableNames: ''
     package: 'ServiceTalk'!
 
@@ -215,48 +220,22 @@ initialize
             'sku' -> 'notebook'. 'name' -> 'Notebook'. 'available' -> 10 }).
         'pen' -> (Dictionary newFrom: {
             'sku' -> 'pen'. 'name' -> 'Pen'. 'available' -> 25 }) }.
-    reservations := Dictionary new.
-    journalSequence := 0.
-    storageFailed := false
+    reservations := Dictionary new
 ! !
 
 !STInventory methodsFor: 'persistence'!
 restoreFrom: directoryName
-    | directory files expected record actual |
-    directory := directoryName asFileReference.
-    files := (directory children select: [ :file | file extension = 'json' ])
-        sorted: [ :left :right | left basenameWithoutExtension asInteger < right basenameWithoutExtension asInteger ].
-    files withIndexDo: [ :file :index |
-        file basename = (index asString , '.json') ifFalse: [ self error: 'Inventory journal sequence is incomplete' ].
-        record := STONJSON fromString: file contents.
-        ((record at: 'version') = 1 and: [ record size = 2 ])
-            ifFalse: [ self error: 'Unsupported inventory journal format' ].
-        expected := record at: 'reservation'.
+    | restored actual |
+    restored := STJournal at: directoryName key: 'reservation'.
+    restored records do: [ :expected |
         (reservations includesKey: (expected at: 'id'))
             ifTrue: [ self error: 'Duplicate inventory journal ID' ].
         actual := self reserve: (expected at: 'sku') quantity: (expected at: 'quantity') withId: (expected at: 'id').
         actual = expected ifFalse: [ self error: 'Inventory journal outcome is inconsistent' ] ].
-    journalSequence := files size.
-    stateDirectory := directory
+    journal := restored
 !
 persist: reservation
-    | pending basename payload |
-    stateDirectory ifNil: [ ^ self ].
-    storageFailed ifTrue: [ STStorageError signal: 'Inventory storage unavailable; repair and restart' ].
-    [
-        pending := stateDirectory / 'receipt.pending'.
-        pending isFile ifTrue: [ pending delete ].
-        payload := STONJSON toString: (Dictionary newFrom: {
-            'version' -> 1. 'reservation' -> reservation }).
-        (File named: pending fullName) writeStreamDo: [ :stream |
-            stream nextPutAll: payload utf8Encoded; flush; sync ].
-        basename := (journalSequence + 1) asString , '.json'.
-        pending renameTo: basename.
-        journalSequence := journalSequence + 1
-    ] on: Error do: [ :error |
-        storageFailed := true.
-        Stdio stderr nextPutAll: 'Inventory storage: ' , error messageText; lf; flush.
-        STStorageError signal: 'Inventory storage unavailable; repair and restart' ]
+    journal ifNotNil: [ journal append: reservation ]
 ! !
 
 !STInventory methodsFor: 'validation'!
@@ -316,6 +295,32 @@ inventory: aRemoteInventory
 validateId: orderId
     (orderId isString and: [ orderId size between: 1 and: 100 ])
         ifFalse: [ self error: 'Order ID must be a string of 1..100 characters' ]
+!
+validateSku: sku quantity: quantity withId: orderId
+    self validateId: orderId.
+    (sku isString and: [ sku isNotEmpty ]) ifFalse: [ self error: 'SKU must be a nonempty string' ].
+    (quantity isInteger and: [ quantity between: 1 and: 1000000 ])
+        ifFalse: [ self error: 'Quantity must be an integer from 1 to 1000000' ]
+!
+validateRecord: order
+    | status |
+    (order isKindOf: Dictionary) ifFalse: [ self error: 'Invalid order journal record' ].
+    self validateSku: (order at: 'sku') quantity: (order at: 'quantity') withId: (order at: 'id').
+    status := order at: 'status'.
+    (status = 'confirmed' and: [ order size = 4 ]) ifTrue: [ ^ self ].
+    (status = 'rejected' and: [ order size = 5 and: [ (order at: 'reason') = 'outOfStock' ] ])
+        ifFalse: [ self error: 'Invalid order journal outcome' ]
+! !
+
+!STOrders methodsFor: 'persistence'!
+restoreFrom: directoryName
+    | restored |
+    restored := STJournal at: directoryName key: 'order'.
+    restored records do: [ :order |
+        self validateRecord: order.
+        (orders includesKey: (order at: 'id')) ifTrue: [ self error: 'Duplicate order journal ID' ].
+        orders at: (order at: 'id') put: order ].
+    journal := restored
 ! !
 
 !STOrders methodsFor: 'messages'!
@@ -328,15 +333,13 @@ order: orderId
 !
 place: sku quantity: quantity withId: orderId
     | existing reservation status order |
-    self validateId: orderId.
-    (sku isString and: [ sku isNotEmpty ]) ifFalse: [ self error: 'SKU must be a nonempty string' ].
-    (quantity isInteger and: [ quantity between: 1 and: 1000000 ])
-        ifFalse: [ self error: 'Quantity must be an integer from 1 to 1000000' ].
+    self validateSku: sku quantity: quantity withId: orderId.
     existing := orders at: orderId ifAbsent: [ nil ].
     existing ifNotNil: [
         ((existing at: 'sku') = sku and: [ (existing at: 'quantity') = quantity ])
             ifFalse: [ self error: 'Order ID already used for different items' ].
         ^ existing copy ].
+    journal ifNotNil: [ journal checkWritable ].
     reservation := inventory reserve: sku quantity: quantity withId: orderId.
     status := reservation at: 'status'.
     (#('reserved' 'outOfStock') includes: status)
@@ -345,6 +348,57 @@ place: sku quantity: quantity withId: orderId
         'id' -> orderId. 'sku' -> sku. 'quantity' -> quantity.
         'status' -> (status = 'reserved' ifTrue: [ 'confirmed' ] ifFalse: [ 'rejected' ]) }.
     status = 'outOfStock' ifTrue: [ order at: 'reason' put: 'outOfStock' ].
+    journal ifNotNil: [ journal append: order ].
     orders at: orderId put: order.
     ^ order copy
+! !
+
+!STJournal class methodsFor: 'instance creation'!
+at: directoryName key: aKey
+    ^ self new directory: directoryName key: aKey
+! !
+
+!STJournal methodsFor: 'initialization'!
+directory: directoryName key: aKey
+    directory := directoryName asFileReference.
+    recordKey := aKey.
+    sequence := 0.
+    failed := false
+! !
+
+!STJournal methodsFor: 'storage'!
+records
+    | files records record |
+    files := (directory children select: [ :file | file extension = 'json' ])
+        sorted: [ :left :right | left basenameWithoutExtension asInteger < right basenameWithoutExtension asInteger ].
+    records := OrderedCollection new.
+    files withIndexDo: [ :file :index |
+        file basename = (index asString , '.json') ifFalse: [ self error: 'Journal sequence is incomplete' ].
+        record := STONJSON fromString: file contents.
+        ((record at: 'version') = 1 and: [ record size = 2 ])
+            ifFalse: [ self error: 'Unsupported journal format' ].
+        records add: (record at: recordKey) ].
+    sequence := files size.
+    ^ records
+!
+checkWritable
+    failed ifTrue: [ STStorageError signal: 'Service storage unavailable; repair and restart' ]
+!
+append: record
+    | pending basename payload |
+    self checkWritable.
+    [
+        pending := directory / 'receipt.pending'.
+        pending isFile ifTrue: [ pending delete ].
+        payload := STONJSON toString: (Dictionary newFrom: {
+            'version' -> 1. recordKey -> record }).
+        (File named: pending fullName) writeStreamDo: [ :stream |
+            stream nextPutAll: payload utf8Encoded; flush; sync ].
+        basename := (sequence + 1) asString , '.json'.
+        pending renameTo: basename.
+        sequence := sequence + 1
+    ] on: Error do: [ :error |
+        failed := true.
+        Stdio stderr nextPutAll: recordKey , ' storage: ' , error messageText; lf; flush.
+        STStorageError signal: 'Service storage unavailable; repair and restart' ]
 ! !

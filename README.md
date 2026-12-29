@@ -62,8 +62,9 @@ letters, digits, and hyphens, starting with a letter), a `role` (`counter`,
 `facade`, `inventory`, or `orders`), and a unique integer `port` from 1024 through
 65535. Façade and order services also need `peer`, naming their dependency; the
 launcher supplies that service's loopback URL.
-Inventory optionally accepts `data_dir`, a nonempty state-directory path resolved
-relative to the configuration file. Other roles do not yet accept this field.
+Inventory and orders optionally accept `data_dir`, a nonempty state-directory
+path resolved relative to the configuration file. Each service needs its own
+directory. Counter and façade roles do not accept this field.
 Array order does not matter. Unknown fields, missing peers, and dependency cycles
 are rejected before any VM starts. Occupied ports fail before startup and their
 existing owners are left running. Startup waits up to 20 seconds per service for
@@ -145,10 +146,10 @@ local order; a `null` lookup does not prove that stock was untouched. Retry with
 the **same ID, SKU, and quantity** to recover while inventory retains its receipts.
 Completed order lookups and matching repeats use local state and remain available
 during an inventory outage. The default shop is in memory; use the persistent
-inventory configuration below to retain stock and duplicate protection across
-inventory restarts. Order lookup records are still lost when orders restarts.
+configuration below to retain stock, duplicate protection, and completed order
+records across process restarts.
 
-## Retain inventory across restarts
+## Retain the shop across restarts
 
 ```sh
 ./scripts/cluster examples/shop-persistent.json
@@ -158,16 +159,26 @@ inventory restarts. Order lookup records are still lost when orders restarts.
 
 Stop the cluster with Ctrl-C, start the same configuration again, and repeat the
 client. Inventory reloads its stock and both reserved/out-of-stock receipts from
-`.data/inventory/` (ignored by Git). Resubmitting the same orders reconstructs
-their local order records without allocating stock twice. Before resubmission,
-order lookup still returns `null`: order persistence is a separate pending step.
+`.data/inventory/`, and orders reloads its confirmed/rejected records from
+`.data/orders/` (both ignored by Git). Order lookup works immediately, before
+resubmission, and matching repeats allocate no additional stock. Completed order
+lookups and repeats also work when inventory is offline after an order restart.
 The disposable demos and `examples/shop.json` continue to start with fresh stock.
+
+The existing inventory journal format is unchanged. When upgrading a shop that
+previously persisted only inventory, its first matching order resubmission saves
+the recovered order in the new order directory. Use persistent inventory and
+orders together, keep their state directories separate, and back up both while
+the cluster is stopped. Do not reset inventory beneath retained completed orders:
+orders intentionally trusts its saved outcomes rather than reserving them again.
 
 For a standalone persistent inventory, use an absolute path or a path relative
 to your shell's current directory:
 
 ```sh
 ST_DATA_DIR="$PWD/.data/inventory" ./scripts/serve inventory 19181
+# In another terminal, using a different directory:
+ST_DATA_DIR="$PWD/.data/orders" ./scripts/serve orders 19182 http://127.0.0.1:19181
 ```
 
 The launcher acquires an exclusive OS file lock that the VM inherits; another
@@ -176,22 +187,36 @@ on exit, including a killed VM. Keep the `.lock` file in place. Configuration
 controls each service's directory explicitly; cluster and demo launchers ignore
 an inherited `ST_DATA_DIR` so it cannot accidentally affect other roles.
 
-Smalltalk writes one versioned JSON receipt per new ID to `receipt.pending`,
-flushes and synchronizes the file, then renames it to the next numbered journal
-file (`1.json`, `2.json`, …) before changing live stock or replying. Both outcomes
-are retained; matching repeats append nothing. Startup replays numbered receipts
-in sequence and checks their outcomes against the initial catalogue. Malformed,
-inconsistent, unsupported-version, duplicate-ID, or gapped journals stop startup
-without replacing the published files. An unpublished `receipt.pending` is ignored
-and replaced by the next write.
+Both services use the Smalltalk `STJournal` writer. It writes a versioned JSON
+record to `receipt.pending`, flushes and synchronizes the file, then renames it to
+the next numbered journal file (`1.json`, `2.json`, …) before replying. Inventory
+records have a `reservation` field; order records have an `order` field. Inventory
+publishes before changing live stock; orders publishes its completed outcome after
+inventory responds and before exposing that outcome through lookup. Matching
+repeats append nothing. Startup replays inventory outcomes against the initial
+catalogue and validates completed order fields locally, without calling inventory.
+Malformed, inconsistent, unsupported-version, duplicate-ID, wrong-role, or gapped
+journals stop startup without replacing the published files. An unpublished
+`receipt.pending` is ignored and replaced by the next write.
 
-A storage failure returns 503 from inventory (502 through orders), leaves live
-stock unchanged, and blocks new reservations until repair and restart. Existing
-receipts and catalogue reads remain available. Stop the service, inspect its
+A storage failure returns 503 from the affected service (an inventory 503 surfaces
+as 502 through orders). Inventory write failures leave live stock unchanged.
+An order write failure can happen **after inventory has reserved stock**; that
+order is not exposed as completed, and its lookup returns `null`. Once a journal
+has failed, new writes are blocked until restart; orders also stops making new
+inventory calls. Previously recorded outcomes and matching repeats remain usable.
+Stop the service, inspect its
 terminal error and state directory, resolve storage access/capacity problems or
 restore a known-good complete backup, and restart. Do not edit or remove individual
 journal files or the lock while a VM is running. To deliberately reset this demo,
 stop it and choose a new empty `data_dir`; keep the old directory as a backup.
+
+After repairing order storage and restarting, resubmit an interrupted order with
+the **same ID, SKU, and quantity**. Inventory returns its retained receipt, so the
+order can be saved without another allocation. A process crash between inventory
+reservation and order publication has the same recovery path. Requests are not
+journaled before contacting inventory yet, so automatic recovery/listing of these
+unfinished orders remains pending; callers must retain their request IDs and payloads.
 
 This supports service-process crash/restart recovery on the local Linux filesystem.
 The directory rename is not followed by a directory sync, so host power-loss
@@ -297,7 +322,7 @@ Errors use `{"error":"..."}` with these statuses:
 | 413 | Message exceeds the 4 KiB application limit |
 | 422 | Receiver rejects the argument or raises an error |
 | 502 | Downstream service fails, is unavailable, or times out |
-| 503 | Inventory storage is unavailable; repair and restart before new reservations |
+| 503 | Local service storage is unavailable; repair and restart before new writes |
 
 ## Source and history
 
@@ -330,8 +355,8 @@ state, a Smalltalk client, service-to-service calls, concurrent messages,
 validation, exported selectors, downstream failure and recovery, configuration
 validation, launcher startup/shutdown/failure cleanup, inventory reservations,
 concurrent overselling and duplicate prevention, cross-service order outcomes,
-inventory timeout/retry recovery, journal replay after restart/crash, storage
-failure and corruption handling, exclusive state ownership, and preservation of
+inventory timeout/retry recovery, both journals after restart/crash, order-write
+failure after inventory allocation, corruption handling, exclusive state ownership, and preservation of
 upstream Git history.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
@@ -340,8 +365,8 @@ checks, and completed increments.
 ## PoC boundaries
 
 Services bind to IPv4 loopback. This is a local experiment with no authentication,
-TLS, dynamic discovery, or automatic retries. Only inventory has opt-in persistence;
-other service state resets on restart. Network operations have a two-second timeout. A failed call can
+TLS, dynamic discovery, or automatic retries. Inventory and completed orders have
+opt-in persistence; other service state resets on restart. Network operations have a two-second timeout. A failed call can
 have an unknown outcome; `addTwice:` comprises two independent updates, so it is
 not atomic and may partially succeed. Calls from other clients can interleave
 between those updates. The 4 KiB check occurs after Zinc reads the request; it is

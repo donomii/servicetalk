@@ -21,6 +21,7 @@ class PersistenceTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name)
         self.state = self.path / 'state'
+        self.order_state = self.path / 'orders'
         self.config_path = self.path / 'shop.json'
         self.config = json.loads((ROOT / 'examples/shop-persistent.json').read_text())
         sockets = []
@@ -34,6 +35,8 @@ class PersistenceTests(unittest.TestCase):
                 self.ports[service['name']] = service['port']
                 if service['role'] == 'inventory':
                     service['data_dir'] = 'state'  # Relative to config, not VM working directory.
+                else:
+                    service['data_dir'] = 'orders'
         finally:
             for sock in sockets:
                 sock.close()
@@ -80,6 +83,12 @@ class PersistenceTests(unittest.TestCase):
     def reserve(self, sku, quantity, key):
         return send(self.ports['inventory'], 'reserve:quantity:withId:', sku, quantity, key)
 
+    def place(self, sku, quantity, key):
+        return send(self.ports['orders'], 'place:quantity:withId:', sku, quantity, key)
+
+    def order(self, key):
+        return send(self.ports['orders'], 'order:', key)
+
     def stock(self):
         code, body = send(self.ports['inventory'], 'catalog')
         self.assertEqual(code, 200)
@@ -103,8 +112,8 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(self.stock(), {'notebook': 8, 'pen': 25})
                 self.assertEqual(send(self.ports['inventory'], 'reservation:', 'order-1')[1]['result']['status'], 'reserved')
                 self.assertEqual(send(self.ports['inventory'], 'reservation:', 'order-2')[1]['result']['status'], 'outOfStock')
-                # Orders are not persisted yet; resubmission recovers from inventory receipts.
-                self.assertEqual(send(self.ports['orders'], 'order:', 'order-1'), (200, {'result': None}))
+                self.assertEqual(send(self.ports['orders'], 'order:', 'order-1'), confirmed)
+                self.assertEqual(send(self.ports['orders'], 'order:', 'order-2'), rejected)
                 self.assertEqual(send(self.ports['orders'], 'place:quantity:withId:', 'notebook', 2, 'order-1'), confirmed)
                 self.assertEqual(send(self.ports['orders'], 'place:quantity:withId:', 'pen', 100, 'order-2'), rejected)
                 self.assertEqual(self.stock(), {'notebook': 8, 'pen': 25})
@@ -175,15 +184,115 @@ class PersistenceTests(unittest.TestCase):
 
     def test_vm_holds_exclusive_lock_and_releases_it_on_exit(self):
         process = self.start()
-        result = subprocess.run([str(ROOT / 'scripts/serve'), 'inventory', str(free_port())],
-                                env=dict(os.environ, ST_DATA_DIR=str(self.state)),
-                                capture_output=True, text=True, timeout=8)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('already in use', result.stderr)
+        for role, directory in [('inventory', self.state), ('orders', self.order_state)]:
+            result = subprocess.run([str(ROOT / 'scripts/serve'), role, str(free_port())],
+                                    env=dict(os.environ, ST_DATA_DIR=str(directory)),
+                                    capture_output=True, text=True, timeout=8)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('already in use', result.stderr)
         self.assertEqual(self.reserve('pen', 1, 'still-running')[0], 200)
         self.stop(process)
         self.start()
         self.assertEqual(self.stock(), {'notebook': 10, 'pen': 24})
+
+    def test_order_crash_retains_outcomes_without_contacting_inventory_on_lookup(self):
+        process = self.start()
+        confirmed = self.place('notebook', 2, 'confirmed')
+        rejected = self.place('pen', 100, 'rejected')
+        os.killpg(self.pids['orders'], signal.SIGKILL)
+        self.assertEqual(process.wait(timeout=12), 1)
+        self.start()
+        os.killpg(self.pids['inventory'], signal.SIGSTOP)
+        try:
+            self.assertEqual(self.order('confirmed'), confirmed)
+            self.assertEqual(self.order('rejected'), rejected)
+            self.assertEqual(self.place('notebook', 2, 'confirmed'), confirmed)
+            self.assertEqual(self.place('pen', 100, 'rejected'), rejected)
+        finally:
+            os.killpg(self.pids['inventory'], signal.SIGCONT)
+        self.assertEqual(self.stock(), {'notebook': 8, 'pen': 25})
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 2)
+
+    def test_order_write_failure_after_reservation_recovers_by_same_id_retry(self):
+        process = self.start()
+        original = self.place('pen', 1, 'saved')
+        pending = self.order_state / 'receipt.pending'
+        pending.mkdir()
+        self.assertEqual(self.place('notebook', 2, 'recover')[0], 503)
+        self.assertEqual(self.order('recover'), (200, {'result': None}))
+        self.assertEqual(send(self.ports['inventory'], 'reservation:', 'recover')[1]['result']['status'], 'reserved')
+        self.assertEqual(self.stock(), {'notebook': 8, 'pen': 24})
+        pending.rmdir()
+        # Once storage has failed, another new order must not even reserve inventory.
+        self.assertEqual(self.place('pen', 1, 'blocked')[0], 503)
+        self.assertEqual(send(self.ports['inventory'], 'reservation:', 'blocked'), (200, {'result': None}))
+        self.assertEqual(self.order('saved'), original)
+        self.assertEqual(self.place('pen', 1, 'saved'), original)
+        self.stop(process)
+        self.start()
+        self.assertEqual(self.order('saved'), original)
+        self.assertEqual(self.order('recover'), (200, {'result': None}))
+        recovered = self.place('notebook', 2, 'recover')
+        self.assertEqual(recovered[0], 200)
+        self.assertEqual(recovered[1]['result']['status'], 'confirmed')
+        self.assertEqual(self.order('recover'), recovered)
+        self.assertEqual(self.stock(), {'notebook': 8, 'pen': 24})
+        self.assertEqual(len(list(self.state.glob('*.json'))), 2)
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 2)
+
+    def test_concurrent_order_duplicates_remain_unique_after_restart(self):
+        process = self.start()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+            replies = list(pool.map(lambda i: self.place('pen', 2, f'order-{i % 3}'), range(30)))
+        self.assertTrue(all(code == 200 and body['result']['status'] == 'confirmed' for code, body in replies))
+        self.stop(process)
+        self.start()
+        for i in range(3):
+            expected = (200, {'result': {'id': f'order-{i}', 'sku': 'pen', 'quantity': 2, 'status': 'confirmed'}})
+            self.assertEqual(self.order(f'order-{i}'), expected)
+            self.assertEqual(self.place('pen', 2, f'order-{i}'), expected)
+            self.assertEqual(self.place('pen', 3, f'order-{i}')[0], 422)
+        self.assertEqual(self.stock(), {'notebook': 10, 'pen': 19})
+        self.assertEqual(len(list(self.state.glob('*.json'))), 3)
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 3)
+
+    def test_corrupt_order_journal_fails_startup_without_inventory_changes(self):
+        order = {'id': 'x', 'sku': 'pen', 'quantity': 2, 'status': 'confirmed'}
+        record = {'version': 1, 'order': order}
+        cases = [
+            {'1.json': '{'},
+            {'2.json': json.dumps(record)},
+            {'1.json': json.dumps(dict(record, version=99))},
+            {'1.json': json.dumps(dict(record, order=dict(order, quantity=0)))},
+            {'1.json': json.dumps(dict(record, order=dict(order, status='pending')))},
+            {'1.json': json.dumps(dict(record, order=dict(order, status='rejected', reason='other')))},
+            {'1.json': json.dumps(record), '2.json': json.dumps(record)},
+            {'1.json': json.dumps({'version': 1, 'reservation': order})},
+        ]
+        for index, files in enumerate(cases):
+            with self.subTest(files=files):
+                directory = self.path / f'bad-orders-{index}'
+                directory.mkdir()
+                for name, content in files.items():
+                    (directory / name).write_text(content)
+                self.config['services'][1]['data_dir'] = str(directory)
+                self.config_path.write_text(json.dumps(self.config))
+                self.start(healthy=False)
+                self.assertEqual({p.name: p.read_text() for p in directory.glob('*.json')}, files)
+                self.assertEqual(list(self.state.glob('*.json')), [])
+
+    def test_partial_order_file_is_ignored_and_next_order_can_be_saved(self):
+        process = self.start()
+        original = self.place('pen', 1, 'saved')
+        self.stop(process)
+        pending = self.order_state / 'receipt.pending'
+        pending.write_text('{"version": 1, "order":')
+        self.start()
+        self.assertEqual(self.order('saved'), original)
+        self.assertEqual(self.place('pen', 1, 'new')[0], 200)
+        self.assertFalse(pending.exists())
+        self.assertEqual(len(list(self.order_state.glob('*.json'))), 2)
+        self.assertEqual(self.stock(), {'notebook': 10, 'pen': 23})
 
 
 if __name__ == '__main__':

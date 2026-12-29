@@ -162,6 +162,7 @@ class ClusterTests(unittest.TestCase):
             [dict(valid[1], role='inventory', peer='front'), valid[0]],
             [dict(valid[1], role='inventory', data_dir='')],
             [dict(valid[1], role='inventory', data_dir=3)],
+            [dict(valid[0], role='orders', data_dir=''), valid[1]],
             [dict(valid[1], data_dir='state')],
         ]
         with patch.object(cluster.subprocess, 'Popen') as launch:

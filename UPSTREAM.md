@@ -51,7 +51,7 @@ binaries/images and local logs are ignored by Git.
 
 ## Persistence API references
 
-Inventory receipt serialization, file writes, synchronization, rename, and replay
+Inventory/order serialization, file writes, synchronization, rename, and replay
 run in Pharo using the already licensed/vendored APIs. Public source references:
 [File](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Files/File.class.st),
 [AbstractBinaryFileStream](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Files/AbstractBinaryFileStream.class.st),

@@ -19,8 +19,8 @@ run; split the milestones below into smaller changes as needed.
 5. **Durable state and duplicate handling.** Restarted services retain accepted
    state. Repeating a request with the same identity does not reserve stock twice;
    partial failures have explicit recovery behavior.
-   Inventory receipt replay is complete for process restarts; order persistence
-   and recovery of unfinished order requests are still pending.
+   Inventory receipts and completed order records survive process restarts;
+   persisting and explicitly recovering unfinished order requests is still pending.
 6. **Failure limits.** Bound outstanding work and time spent waiting. Demonstrate
    dependency outages, recovery, and safe retry rules without duplicating updates.
 7. **Inspection and diagnostics.** Service identity, dependency readiness, request
@@ -101,3 +101,14 @@ of production readiness or unlimited future feature work.
   in [UPSTREAM.md](UPSTREAM.md); no new third-party package was added.
   Next: persist order records and explicitly recover unfinished order requests.
   Host power-loss durability and journal compaction remain outside this increment.
+- **2026-12-29:** Persisted completed order outcomes using a shared Smalltalk
+  journal writer, preserving the existing inventory format. The persistent shop
+  now uses distinct inventory/order directories with VM-owned locks. Order lookup
+  and matching repeats work immediately after restart, including while inventory
+  is offline. Five new tests cover order crashes, concurrent duplicates across
+  restart, corrupt/partial order files, and recovery after inventory commits but
+  the order write fails. Validation: all 43 tests, both demos, and upstream-history
+  verification passed. No new dependencies or external reference material were
+  required; existing public API/license references remain in [UPSTREAM.md](UPSTREAM.md).
+  Next: persist unfinished order requests and make their recovery explicit;
+  callers currently retain the original ID and payload and resubmit after repair.
