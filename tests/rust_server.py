@@ -171,7 +171,7 @@ class RustServerTests(unittest.TestCase):
             time.sleep(.02)
         self.fail('readers did not release connection capacity')
 
-    def test_original_startup_errors_and_persistence_rejection_are_explicit(self):
+    def test_original_startup_errors_and_invalid_persistence_are_explicit(self):
         for role, port in [('unknown', '19081'), ('counter', '0'), ('counter', 'invalid')]:
             result = subprocess.run([str(BINARY), 'st', str(ROOT / 'src/ServiceTalk.st'),
                                      str(ROOT / 'scripts/serve.st')],
@@ -180,11 +180,11 @@ class RustServerTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertTrue(result.stderr)
         data = self.path / 'uncreated-state'
-        result = subprocess.run([str(ROOT / 'scripts/serve'), 'inventory', str(free_port())],
+        result = subprocess.run([str(ROOT / 'scripts/serve'), 'counter', str(free_port())],
                                 env=dict(os.environ, ST_BACKEND='rust', ST_DATA_DIR=str(data)),
                                 capture_output=True, text=True, timeout=3)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('persistence is not implemented', result.stderr)
+        self.assertIn('ST_DATA_DIR requires inventory or orders', result.stderr)
         self.assertFalse(data.exists())
 
     @unittest.skipUnless(os.environ.get('ST_MIXED_TESTS') == '1', 'set ST_MIXED_TESTS=1 for the installed Pharo oracle')

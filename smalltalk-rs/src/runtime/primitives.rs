@@ -150,6 +150,9 @@ impl Runtime {
         if let Some(answer) = self.host_primitive(&receiver, selector, arguments) {
             return Some(answer);
         }
+        if let Some(answer) = self.file_primitive(&receiver, selector, arguments) {
+            return Some(answer);
+        }
         // Returning None lets normal doesNotUnderstand: dispatch handle the send.
         macro_rules! answer {
             ($body:block) => {
@@ -261,7 +264,9 @@ impl Runtime {
                         | Object::Queue { .. }
                         | Object::HttpListener(_)
                         | Object::HttpConnection(_)
-                        | Object::Stdout => {
+                        | Object::Stdout
+                        | Object::Stderr
+                        | Object::FileStream(_) => {
                             return Err(failure("Copying scheduler resources is unsupported"));
                         }
                         Object::Array(values, _) => Object::Array(values, false),

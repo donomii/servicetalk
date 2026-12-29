@@ -278,9 +278,9 @@ The existing service body check remains **4096 Smalltalk characters**, including
 Unicode; the transport's separate byte limits must not silently replace it.
 
 This request-only suite opens no inbound socket and starts no service worker.
-Mailbox/admission coverage is separate below. Listener lifecycle, wire headers
-and content types, and journals remain required before a Rust-only cluster can
-be accepted. The Pharo launchers and both demos are unchanged.
+Mailbox/admission coverage is separate below. Listener lifecycle, wire headers/content types and journal coverage are
+documented in the later inbound HTTP and persistence sections. The Pharo
+backend remains available as the reference.
 The public API references are the preserved upstream
 [`ZnRequest`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnRequest.class.st),
 [`ZnMessage`](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnMessage.class.st),
@@ -391,7 +391,7 @@ bounded socket I/O and framing; application routing, exports, status selection,
 message invocation, the 32-slot mailbox and all domain behavior remain Smalltalk.
 The required host subset adds decimal-string `asInteger`, `caseOf:otherwise:`,
 dictionary `at:ifPresent:`, environment snapshots, stdout, file existence and
-bounded delays. It does not implement file writes or journal persistence.
+bounded delays. The persistence section below adds binary files and recovery.
 
 The listener binds only IPv4 loopback. It accepts HTTP/1.0 or 1.1 origin-form
 requests, content-length or chunked bodies, and UTF-8 data. Each connection serves
@@ -416,18 +416,19 @@ counts, 64 incomplete readers plus excess rejection/recovery, Unicode limits,
 startup errors, pure Rust scripts with unusable PATH, and mixed Pharo/Rust peers
 in both directions. Both complete in-memory demos pass on each backend.
 
-Run the original nonpersistent wire suites against Rust:
+Run the original wire suites, including persistence, against Rust:
 
 ```sh
 make test-rust-server CARGO=cargo
 # Optional independent Pharo peers (requires the reference runtime):
 ST_MIXED_TESTS=1 python3 tests/rust_server.py
+ST_MIXED_TESTS=1 python3 tests/rust_persistence.py
 ```
 
-The target runs seven focused Rust-only live tests (one mixed-peer case is skipped
-by default) plus all 35 existing integration/configuration/inventory/orders/
-admission tests. All 50 original tests, including persistence, still pass on the
-default Pharo backend. Persistence tests cannot yet be claimed for Rust.
+The target runs seven focused server cases and three direct persistence cases
+(two optional mixed-runtime cases are skipped by default), plus all 50 existing
+integration/configuration/inventory/orders/persistence/admission tests on Rust.
+All 50 original tests still pass on the default Pharo backend.
 SIGINT/SIGTERM use normal OS process termination; the existing supervisor cleans
 up its child processes. This increment does not add a Rust-native supervisor or
 signal handler. TLS, keep-alive/pipelining, Expect/100-continue, compression,
@@ -518,6 +519,69 @@ json_parse, json_stringify, process_failures}`.
 Values and arena handles must be used only with the runtime that produced them.
 No code path calls another interpreter or embeds hardcoded counter/shop behavior.
 
+
+## Journal persistence and recovery
+
+The unchanged `STJournal`, inventory replay, pending-order intents and recovery
+methods now execute on Rust. The implementation adds generic std filesystem
+operations and original Smalltalk `File`/`OrderedCollection` methods; Rust contains
+no reservation, order or journal transition policy. No third-party dependency or
+external executable is required by the binary. Rust 1.95 or newer is required
+(the checks here use 1.101); native locking uses the standard library.
+
+```sh
+ST_BACKEND=rust ./scripts/cluster examples/shop-persistent.json
+# Direct standalone inventory, with no Python launcher or Pharo:
+ST_ROLE=inventory ST_PORT=19181 ST_DATA_DIR=.data/rust-inventory \
+  ./smalltalk-rs/target/debug/smalltalk-rs st src/ServiceTalk.st scripts/serve.st
+```
+
+For `st` mode with `ST_DATA_DIR`, the Rust CLI validates an inventory/orders role
+and nonempty path, creates the directory, then acquires a nonblocking exclusive
+`.lock` file lock before executing any source. It retains the handle through
+interpreter shutdown; the OS releases it after exit or SIGKILL. The Python
+launcher delegates Rust ownership to this code and retains Pharo's inherited
+`flock` path. On the tested Linux filesystem these locks interoperate. Direct
+library users and other CLI modes must arrange their own ownership. Locks are
+advisory coordination between cooperating writers; do not replace/remove `.lock`
+or modify journals while a service owns the directory.
+
+The existing version-1 numbered JSON files are preserved exactly in structure.
+Smalltalk ignores unpublished `receipt.pending`, verifies contiguous sequences
+and domain transitions, writes UTF-8 bytes, flushes and syncs the file, closes it
+in `ensure:`, then publishes by same-directory rename. Errors retain the original
+storage latch/503 behavior and prevent uncommitted in-memory state changes.
+Renaming refuses an existing destination under the directory ownership contract.
+Rust and Pharo can restart from each other's completed and pending records;
+stop the current owner before switching. The 15 existing persistence tests pass
+on Rust, including crashes, duplicate requests, failed writes, legacy completed
+orders, corrupt records, pending recovery and single-writer locks. Focused tests
+also exercise direct binary startup with unusable PATH, SIGKILL/reacquisition,
+bidirectional Pharo/Rust journal replay and cross-backend locking.
+
+The file subset includes path joining/name/extension, children, existence/type,
+UTF-8 contents, delete, basename rename, binary write streams, `nextPutAll:`,
+`flush`, `sync`, `close`, and `String>>utf8Encoded`. `File named: ... writeStreamDo:`
+closes on errors, nonlocal returns and process termination. It is not Pharo's
+complete filesystem library or a text-stream implementation. Contents are bounded
+to 4 MiB and directories to 100,000 entries; non-UTF-8 filenames are unsupported.
+Native file I/O releases interpreter heap ownership, but filesystem operations
+have no cancellation/deadline guarantee. `st` programs have a bounded 10,000,000-step budget per file-in/turn so journal
+replay can precede server startup; expressions/inspection and Runtime::new retain
+the 100,000-step default. A 100-record replay test also verifies numbered files
+are sorted numerically and no file descriptors leak. Budget and retained arena
+still limit large journals; compaction/GC remain pending.
+
+As in the original journal, the file is synced before rename; the parent directory
+is not synced. These tests cover process crashes and replay, **not power-loss
+or filesystem-failure durability**. Network filesystems, hostile concurrent
+filesystem changes and non-Linux lock interoperability have not been validated.
+No log format migration, compaction, encryption or automatic repair is added.
+
+Public API references: [Rust file locking and sync](https://doc.rust-lang.org/std/fs/struct.File.html#method.try_lock)
+and [same-filesystem rename](https://doc.rust-lang.org/std/fs/fn.rename.html).
+The implementation is original code using these standard-library APIs.
+
 ## Compatibility oracle
 
 With the existing pinned Pharo runtime installed (`./scripts/setup`), run:
@@ -530,7 +594,7 @@ python3 tests/rust_json.py
 python3 tests/rust_http.py
 python3 tests/rust_dispatch.py
 python3 tests/rust_processes.py
-# Or run Rust unit tests and all seven comparison suites: make test-rust
+# Or run Rust unit tests and all eight comparison suites: make test-rust
 ```
 
 The lexical test finds every `.st` file under `src`, `smalltalk-rs/src`, `scripts`, `examples`, and `tests/fixtures`, scans
@@ -562,7 +626,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (19 files, 6,812 spans and 255 declarations total).
+the lexical/parser comparisons (19 files, 6,977 spans and 267 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -588,8 +652,11 @@ semantics and pending-order defensive copies. The separate dispatcher suite
 compares 78 scenarios with explicit expectations and independent Pharo objects;
 it replaces only the mailbox handoff and opens no listener.
 Sixteen process tests and eighteen differential process/mailbox scenarios are
-described above. Ten additional HTTP server tests bring the total to 107 Rust
-tests. The separate Rust server target reuses the 35 nonpersistent wire tests.
+described above. Ten HTTP server tests and seven file/core tests bring the total to 114 Rust
+tests. The separate Rust server target reuses all 50 existing wire tests.
+`tests/rust_files.py` compares six file/collection results, four failures and
+final file bytes with independent Pharo; mixed persistence tests replay each
+backend's journals and check mutual exclusion in both directions.
 Pharo remains comparison tooling/peer only for Rust execution.
 
 The oracle calls the existing Pharo

@@ -2,6 +2,7 @@
 //! standard-library threads preserve suspended interpreter stacks.
 
 mod exceptions;
+mod files;
 mod host;
 mod json;
 mod primitives;
@@ -83,7 +84,9 @@ enum Object {
     HttpListener(Arc<crate::http::server::Listener>),
     HttpConnection(Arc<crate::http::server::ServerConnection>),
     Stdout,
+    Stderr,
     FileReference(std::path::PathBuf),
+    FileStream(Arc<std::sync::Mutex<Option<std::fs::File>>>),
 }
 
 struct Class {
@@ -679,8 +682,9 @@ impl Runtime {
                 Object::Queue { .. } => "SharedQueue",
                 Object::HttpListener(_) => "STHttpListener",
                 Object::HttpConnection(_) => "STHttpConnection",
-                Object::Stdout => "STOutput",
+                Object::Stdout | Object::Stderr => "STOutput",
                 Object::FileReference(_) => "FileReference",
+                Object::FileStream(_) => "STBinaryFileStream",
             },
         };
         self.heap.globals[name]
