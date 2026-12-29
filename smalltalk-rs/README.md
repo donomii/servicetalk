@@ -10,9 +10,10 @@ language, object model, and runtime facilities they need.
 The unchanged service, proxy, counter/facade and inventory/orders classes execute
 with an original HTTP listener/client, JSON, Smalltalk processes and mailbox
 admission. Existing serve/client scripts and configurations select Rust with
-`ST_BACKEND=rust`; the default backend remains Pharo. A native `check-config`
-command validates cluster files and plans startup order using Smalltalk. Native
-process supervision and full language/runtime parity remain pending. Pharo is a
+`ST_BACKEND=rust`; the default backend remains Pharo. Native cluster/demo/serve/client commands embed the original Smalltalk scripts,
+and check-config validates startup order in Smalltalk. Native Linux x86-64
+supervision and signals now work; broader language/runtime parity and the original
+cluster acceptance gaps (queue-wait deadlines and diagnostics) remain visible. Pharo is a
 development comparison oracle, not linked to or invoked by the Rust binary.
 Its vendored history and notices remain intact.
 
@@ -426,13 +427,14 @@ ST_MIXED_TESTS=1 python3 tests/rust_server.py
 ST_MIXED_TESTS=1 python3 tests/rust_persistence.py
 ```
 
-The target runs seven focused server cases and three direct persistence cases
-(two optional mixed-runtime cases are skipped by default), plus all 50 existing
+The target runs seven focused server cases, three direct persistence cases
+and eight native cluster cases (three optional Pharo comparison cases are
+skipped by default), plus all 50 existing
 integration/configuration/inventory/orders/persistence/admission tests on Rust.
 All 50 original tests still pass on the default Pharo backend.
 SIGINT/SIGTERM use normal OS process termination; the existing supervisor cleans
-up its child processes. This increment does not add a Rust-native supervisor or
-signal handler. TLS, keep-alive/pipelining, Expect/100-continue, compression,
+up its child processes. The native supervision section documents the Linux x86-64 supervisor and
+signal adapter. TLS, keep-alive/pipelining, Expect/100-continue, compression,
 absolute-form/proxy targets, general URL normalization, full Zinc APIs and
 arbitrary filesystem/stream APIs remain unsupported. The runtime still retains
 arena/process records and has the documented numeric/language limits.
@@ -607,8 +609,8 @@ through normal Smalltalk execution. The binary embeds this source along with its
 existing core; a copied binary works from an empty directory with unusable PATH.
 Rust provides bounded JSON loading, generic blank-string/path host calls and
 command glue. It contains no configuration role table or dependency algorithm.
-This policy can be reused by the future native supervisor. The existing Python
-launcher remains the operational supervisor during this increment.
+This policy can be reused by the future native supervisor. The native supervisor below reuses this policy. The Python launcher remains
+the Pharo reference path.
 
 The accepted schema matches `scripts/cluster`: a sole nonempty `services` array;
 unique ASCII service names and integer ports in 1024..65535; exact per-role fields;
@@ -635,14 +637,100 @@ i64/finite-f64 numbers, a 10,000,000-step interpreter budget and retained arena.
 Path resolution follows at most 40 symlinks and is tested on Linux; it is not a
 filesystem permission, availability or security check. Resolution of nonexistent
 or inaccessible components is best-effort; startup must still validate actual
-resources. Native readiness, process supervision, signal handling and shutdown
-acceptance remain pending. No runtime fallback or third-party dependency is added.
+resources. Native lifecycle coverage is described below; configuration checking itself
+does not test resource availability. No runtime fallback or third-party dependency is added.
 
 Public behavioral references: [Python JSON number decoding](https://docs.python.org/3/library/json.html#json-to-py-table),
 [Path.resolve](https://docs.python.org/3/library/pathlib.html#pathlib.Path.resolve),
 and Rust [path components](https://doc.rust-lang.org/std/path/enum.Component.html)
 / [symlink reading](https://doc.rust-lang.org/std/fs/fn.read_link.html).
 Only API behavior was referenced; the implementation is original.
+
+
+## Native cluster supervision
+
+On Linux x86-64 the binary runs the complete existing programs without Python,
+Bash, Pharo, a source checkout, or other executables in PATH:
+
+```sh
+./smalltalk-rs/target/debug/smalltalk-rs demo
+./smalltalk-rs/target/debug/smalltalk-rs demo --shop
+./smalltalk-rs/target/debug/smalltalk-rs cluster cluster.json
+./smalltalk-rs/target/debug/smalltalk-rs cluster examples/shop-persistent.json
+./smalltalk-rs/target/debug/smalltalk-rs client http://127.0.0.1:19082
+./smalltalk-rs/target/debug/smalltalk-rs shop-client http://127.0.0.1:19182
+# Standalone service, with the original environment inputs:
+ST_ROLE=inventory ST_PORT=19181 ST_DATA_DIR=.data/rust-inventory \
+  ./smalltalk-rs/target/debug/smalltalk-rs serve
+```
+
+`serve` embeds unchanged ServiceTalk.st and serve.st; client commands embed their
+unchanged Smalltalk scripts. A client URL is supplied through an image-local
+ST_URL override, shared with that image's Smalltalk processes and isolated from
+the OS environment and other runtimes. `demo` selects free ports in the existing
+example configuration, starts its services, runs the original Smalltalk client,
+and cleans up on completion or failure. Its final line is the original JSON
+result. `cluster` takes one configuration file, prints `ready NAME URL pid=PID`
+for each service and `Cluster ready. Press Ctrl-C to stop.` after startup.
+
+The supervisor uses the Smalltalk configuration policy to validate/order all
+services, then reserves every configured loopback port before launching anything.
+It never kills an occupied port's owner. Each child executes this same binary's
+`serve` command in a separate process group, with explicit role/port/peer/state
+inputs; inherited ST_DATA_DIR/ST_PEER are cleared first. Configuration-relative
+persistent paths and the existing process-owned journal locks remain compatible.
+Smalltalk's `isHealthy:` method makes bounded GET /health requests through the
+original ZnClient subset; readiness requires HTTP 200. Each service has a
+20-second startup deadline, with one-second probes. All started children are
+checked during startup and steady state. Child failure returns nonzero and
+stops remaining children; failures to bind, spawn, replay or become ready also
+release reservations and clean up already started services.
+
+Ctrl-C/SIGTERM request orderly reverse-order cleanup and exit zero. Each live
+child group receives SIGTERM, then SIGKILL if it has not exited in five seconds;
+children are reaped before returning. Groups are never signaled after reaping
+has made their IDs reusable. A signal during startup prevents final readiness
+announcement. Repeated stop signals are safe during cleanup. Existing
+`ST_BACKEND=rust` cluster/demo wrappers exec these native commands; the default
+Pharo reference path and existing launcher APIs are retained.
+
+Rust's core/std provide the interpreter, processes, networking and filesystem.
+The new, small **original Linux x86-64 signal adapter** uses `core::arch` for the
+kernel rt_sigaction/rt_sigreturn/kill ABI, without a C FFI library, dependency
+crate, shell command or copied implementation. Its handler only stores to a
+lock-free atomic flag; all I/O, locks, waiting, cleanup and Smalltalk run outside
+signal context. SIGCHLD is normalized to its default while children are owned, preventing
+automatic reaping from an inherited ignored disposition. All previous signal
+dispositions are restored when supervision ends. This
+adapter is architecture-specific; native supervision rejects other targets
+before binding or launching. Existing non-supervisor runtime APIs retain their
+documented platform subsets. Like the previous launcher, SIGKILL of the
+supervisor cannot run cleanup and may leave services requiring manual cleanup.
+No external process tree beyond the native service group model is supported.
+
+Tests cover copied-binary counter/shop demos and clients with unusable PATH,
+both stop signals, repeated signals, dependency ordering, child SIGKILL,
+interrupted replay/startup, malformed journal rollback, lock reacquisition,
+occupied ports, a stopped child's bounded escalation, and immediate port reuse.
+Three internal lifecycle tests inject later spawn failure, shortened readiness
+timeout and stop during startup; a test-only child helper uses only this crate.
+Added Rust tests check HTTP GET and per-image environment isolation across forks.
+Readiness status behavior is compared with Pharo. Signal/cleanup tests also pass
+in an optimized release build; the resulting GNU_STACK is non-executable.
+
+This delivers the native launch milestone, not full language compatibility or
+all original example acceptance work. Queue-wait deadlines and inspection/
+correlation/diagnostics from the original roadmap remain planned Smalltalk work;
+existing HTTP/JSON/journal, arena, numeric and durability limits still apply.
+
+Public ABI references: Linux [sigaction](https://man7.org/linux/man-pages/man2/sigaction.2.html),
+[sigreturn](https://man7.org/linux/man-pages/man2/sigreturn.2.html),
+[syscall registers](https://man7.org/linux/man-pages/man2/syscall.2.html),
+[kill groups](https://man7.org/linux/man-pages/man2/kill.2.html), and the kernel's
+[x86 signal ABI](https://github.com/torvalds/linux/blob/master/arch/x86/include/uapi/asm/signal.h)
+/ [syscall numbers](https://github.com/torvalds/linux/blob/master/arch/x86/entry/syscalls/syscall_64.tbl).
+Only ABI definitions were referenced; no kernel or third-party implementation
+is embedded. Existing license/provenance notices remain unchanged.
 
 ## Compatibility oracle
 
@@ -688,7 +776,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (22 files, 7,765 spans and 278 declarations total).
+the lexical/parser comparisons (22 files, 7,852 spans and 280 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -714,8 +802,9 @@ semantics and pending-order defensive copies. The separate dispatcher suite
 compares 78 scenarios with explicit expectations and independent Pharo objects;
 it replaces only the mailbox handoff and opens no listener.
 Sixteen process tests and eighteen differential process/mailbox scenarios are
-described above. Ten HTTP server tests, seven file/core tests and six configuration/path tests
-bring the total to 120 Rust tests. The separate Rust server target reuses all 50 existing wire tests.
+described above. Ten HTTP server tests, seven file/core tests, six configuration/path tests,
+four native supervision tests and added GET/environment coverage bring the total
+to 126 Rust tests. The separate Rust server target reuses all 50 existing wire tests.
 `tests/rust_files.py` compares six file/collection results, four failures and
 final file bytes with independent Pharo; mixed persistence tests replay each
 backend's journals and check mutual exclusion in both directions.

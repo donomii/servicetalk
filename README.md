@@ -20,15 +20,14 @@ The Pharo implementation remains the default reference backend.
 New increments are submitted as PRs for review; see the
 [migration roadmap](smalltalk-rs/ROADMAP.md).
 
-Run either in-memory demo with Rust services and Rust clients, without installing
-Pharo (the existing demo/cluster launcher uses Python's standard library):
+Run both demos or a configured cluster using only the Rust binary on Linux x86-64
+(after installing a Rust toolchain; no Pharo, Python, Bash or external runtime):
 
 ```sh
 cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
-ST_BACKEND=rust ./scripts/demo
-ST_BACKEND=rust ./scripts/demo --shop
-ST_BACKEND=rust ./scripts/cluster examples/shop.json
-ST_BACKEND=rust ./scripts/cluster examples/shop-persistent.json
+./smalltalk-rs/target/debug/smalltalk-rs demo
+./smalltalk-rs/target/debug/smalltalk-rs demo --shop
+./smalltalk-rs/target/debug/smalltalk-rs cluster examples/shop-persistent.json
 ```
 
 Check a configuration and print its dependency order using only the Rust binary:
@@ -39,6 +38,10 @@ Check a configuration and print its dependency order using only the Rust binary:
 
 The [configuration check](smalltalk-rs/README.md#native-configuration-checking)
 executes Smalltalk validation without starting services or creating state.
+
+The [native supervisor](smalltalk-rs/README.md#native-cluster-supervision) starts
+separate Rust service processes, checks readiness and handles Ctrl-C/SIGTERM.
+`ST_BACKEND=rust` on the existing cluster/demo wrappers delegates to this binary.
 
 The binary also [runs the existing Smalltalk scripts directly](smalltalk-rs/README.md#inbound-http-and-rust-clusters)
 without a Python launcher, including persistent inventory/orders services.
@@ -59,7 +62,9 @@ remote addTwice: 3.    "6 — two HTTP calls from the façade to the counter"
 remote value.          "6"
 ```
 
-## Run the demo
+## Run the Pharo reference demo
+
+The Rust commands above do not require this reference setup.
 
 Requires Linux x86_64, Bash, and Python 3.11 or newer. No pip packages are needed.
 Make is optional. Setup downloads about 90 MiB of pinned Pharo image/VM archives.

@@ -53,6 +53,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--shop', action='store_true', help='run the order/inventory workflow')
     args = parser.parse_args()
+    if os.environ.get('ST_BACKEND') == 'rust':
+        binary = ROOT / 'smalltalk-rs/target/debug/smalltalk-rs'
+        if not binary.is_file():
+            parser.error('build smalltalk-rs first: cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml')
+        os.execv(str(binary), [str(binary), 'demo', *(['--shop'] if args.shop else [])])
     backend, frontend, client = ('inventory', 'orders', 'shop-client') if args.shop else ('counter', 'facade', 'client')
     processes = []
     try:

@@ -146,6 +146,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', nargs='?', type=Path, default=ROOT / 'cluster.json')
     args = parser.parse_args()
+    if os.environ.get('ST_BACKEND') == 'rust':
+        binary = ROOT / 'smalltalk-rs/target/debug/smalltalk-rs'
+        if not binary.is_file():
+            parser.error('build smalltalk-rs first: cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml')
+        os.execv(str(binary), [str(binary), 'cluster', str(args.config)])
     stopping = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stopping.set())

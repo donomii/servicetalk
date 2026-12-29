@@ -173,3 +173,25 @@ fn invalid_priorities_blocks_and_timeouts_are_catchable() {
     agrees("{[ [] forkAt: 0 ] on: Error do: [ :e | true ]. [ [] forkAt: 81 ] on: Error do: [ :e | true ]. [ [ :x | x ] fork ] on: Error do: [ :e | true ]. [ Semaphore new waitTimeoutMilliseconds: -1 ] on: Error do: [ :e | true ]}", "[true,true,true,true]");
     agrees("{[ Semaphore new copy ] on: Error do: [ :e | true ]. [ SharedQueue new copy ] on: Error do: [ :e | true ]. [ Processor activeProcess copy ] on: Error do: [ :e | true ]}", "[true,true,true]");
 }
+
+#[test]
+fn environment_overrides_are_image_local_shared_with_processes_and_leave_os_unchanged() {
+    let name = "ST_SMALLTALK_RS_IMAGE_TEST";
+    let before = std::env::var_os(name);
+    let mut first = Runtime::new();
+    let mut second = Runtime::new();
+    first.set_environment_variable(name, "first");
+    second.set_environment_variable(name, "second");
+    let source = format!("Smalltalk os environment at: '{name}'");
+    let a = first.eval(&source).unwrap();
+    let b = second.eval(&source).unwrap();
+    assert_eq!(first.json_stringify(&a).unwrap(), "\"first\"");
+    assert_eq!(second.json_stringify(&b).unwrap(), "\"second\"");
+    let value = first
+        .eval(&format!(
+            "| queue | queue := SharedQueue new. [ queue nextPut: ({source}) ] fork. queue next"
+        ))
+        .unwrap();
+    assert_eq!(first.json_stringify(&value).unwrap(), "\"first\"");
+    assert_eq!(std::env::var_os(name), before);
+}
