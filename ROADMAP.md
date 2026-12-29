@@ -19,6 +19,8 @@ run; split the milestones below into smaller changes as needed.
 5. **Durable state and duplicate handling.** Restarted services retain accepted
    state. Repeating a request with the same identity does not reserve stock twice;
    partial failures have explicit recovery behavior.
+   Inventory receipt replay is complete for process restarts; order persistence
+   and recovery of unfinished order requests are still pending.
 6. **Failure limits.** Bound outstanding work and time spent waiting. Demonstrate
    dependency outages, recovery, and safe retry rules without duplicating updates.
 7. **Inspection and diagnostics.** Service identity, dependency readiness, request
@@ -87,3 +89,15 @@ of production readiness or unlimited future feature work.
   verification passed. No new dependencies or external reference material were used.
   Next: durable inventory state and reservation receipts before order persistence;
   completed workflows are still limited to the lifetime of their VMs.
+- **2026-12-29:** Added opt-in inventory receipt persistence and
+  `examples/shop-persistent.json`. Smalltalk publishes synchronized, versioned
+  receipts before updating stock, replays and validates them on restart, and
+  refuses new reservations after a storage failure. The launcher holds a VM-owned
+  exclusive state-directory lock using the existing Python standard library.
+  Six persistence tests cover normal restart, killed inventory, concurrent repeats,
+  write failures, partial unpublished files, corrupt published journals, and lock
+  ownership/release. Validation: all 38 tests, both demos, and upstream-history
+  verification passed. Public Pharo/Python references and licenses are recorded
+  in [UPSTREAM.md](UPSTREAM.md); no new third-party package was added.
+  Next: persist order records and explicitly recover unfinished order requests.
+  Host power-loss durability and journal compaction remain outside this increment.

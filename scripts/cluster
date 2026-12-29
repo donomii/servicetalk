@@ -29,6 +29,11 @@ def configuration(path):
             raise ValueError('each service must be an object')
         role = service.get('role')
         fields = {'name', 'role', 'port'} | ({'peer'} if role in ('facade', 'orders') else set())
+        if role == 'inventory' and 'data_dir' in service:
+            fields.add('data_dir')
+            if not isinstance(service['data_dir'], str) or not service['data_dir'].strip():
+                raise ValueError('inventory data_dir must be a nonempty path')
+            service['data_dir'] = str((path.resolve().parent / service['data_dir']).resolve())
         if role not in ('counter', 'facade', 'inventory', 'orders') or set(service) != fields:
             raise ValueError('each service needs name, role and port; facade and orders also require peer')
         name, port = service['name'], service['port']
@@ -103,8 +108,12 @@ def run(services, stopping):
             command = [str(ROOT / 'scripts/serve'), service['role'], str(service['port'])]
             if 'peer' in service:
                 command.append(urls[service['peer']])
+            environment = os.environ.copy()
+            environment.pop('ST_DATA_DIR', None)
+            if 'data_dir' in service:
+                environment['ST_DATA_DIR'] = service['data_dir']
             try:
-                process = subprocess.Popen(command, start_new_session=True)
+                process = subprocess.Popen(command, start_new_session=True, env=environment)
             except OSError as error:
                 raise RuntimeError(f'{name}: could not launch service: {error}') from error
             processes.append((name, process))

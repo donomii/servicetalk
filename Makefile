@@ -14,3 +14,4 @@ test:
 	python3 tests/cluster.py
 	python3 tests/inventory.py
 	python3 tests/orders.py
+	python3 tests/persistence.py

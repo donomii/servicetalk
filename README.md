@@ -62,6 +62,8 @@ letters, digits, and hyphens, starting with a letter), a `role` (`counter`,
 `facade`, `inventory`, or `orders`), and a unique integer `port` from 1024 through
 65535. Façade and order services also need `peer`, naming their dependency; the
 launcher supplies that service's loopback URL.
+Inventory optionally accepts `data_dir`, a nonempty state-directory path resolved
+relative to the configuration file. Other roles do not yet accept this field.
 Array order does not matter. Unknown fields, missing peers, and dependency cycles
 are rejected before any VM starts. Occupied ports fail before startup and their
 existing owners are left running. Startup waits up to 20 seconds per service for
@@ -140,11 +142,63 @@ The order ID is also the inventory reservation ID. Use distinct IDs for direct
 inventory experiments and shop orders. Orders are recorded only after inventory
 responds. A timeout returns 502 and can leave an inventory reservation without a
 local order; a `null` lookup does not prove that stock was untouched. Retry with
-the **same ID, SKU, and quantity** to recover while the inventory VM remains
-alive. Completed order lookups and matching repeats use local state and remain
-available during an inventory outage. All state is currently in memory; restarting
-inventory loses its duplicate protection, and restarting orders loses its lookup
-records. Durable restart/recovery is the next milestone.
+the **same ID, SKU, and quantity** to recover while inventory retains its receipts.
+Completed order lookups and matching repeats use local state and remain available
+during an inventory outage. The default shop is in memory; use the persistent
+inventory configuration below to retain stock and duplicate protection across
+inventory restarts. Order lookup records are still lost when orders restarts.
+
+## Retain inventory across restarts
+
+```sh
+./scripts/cluster examples/shop-persistent.json
+# In another terminal:
+./scripts/shop-client
+```
+
+Stop the cluster with Ctrl-C, start the same configuration again, and repeat the
+client. Inventory reloads its stock and both reserved/out-of-stock receipts from
+`.data/inventory/` (ignored by Git). Resubmitting the same orders reconstructs
+their local order records without allocating stock twice. Before resubmission,
+order lookup still returns `null`: order persistence is a separate pending step.
+The disposable demos and `examples/shop.json` continue to start with fresh stock.
+
+For a standalone persistent inventory, use an absolute path or a path relative
+to your shell's current directory:
+
+```sh
+ST_DATA_DIR="$PWD/.data/inventory" ./scripts/serve inventory 19181
+```
+
+The launcher acquires an exclusive OS file lock that the VM inherits; another
+service using the same directory fails startup. The lock is released by the OS
+on exit, including a killed VM. Keep the `.lock` file in place. Configuration
+controls each service's directory explicitly; cluster and demo launchers ignore
+an inherited `ST_DATA_DIR` so it cannot accidentally affect other roles.
+
+Smalltalk writes one versioned JSON receipt per new ID to `receipt.pending`,
+flushes and synchronizes the file, then renames it to the next numbered journal
+file (`1.json`, `2.json`, …) before changing live stock or replying. Both outcomes
+are retained; matching repeats append nothing. Startup replays numbered receipts
+in sequence and checks their outcomes against the initial catalogue. Malformed,
+inconsistent, unsupported-version, duplicate-ID, or gapped journals stop startup
+without replacing the published files. An unpublished `receipt.pending` is ignored
+and replaced by the next write.
+
+A storage failure returns 503 from inventory (502 through orders), leaves live
+stock unchanged, and blocks new reservations until repair and restart. Existing
+receipts and catalogue reads remain available. Stop the service, inspect its
+terminal error and state directory, resolve storage access/capacity problems or
+restore a known-good complete backup, and restart. Do not edit or remove individual
+journal files or the lock while a VM is running. To deliberately reset this demo,
+stop it and choose a new empty `data_dir`; keep the old directory as a backup.
+
+This supports service-process crash/restart recovery on the local Linux filesystem.
+The directory rename is not followed by a directory sync, so host power-loss
+durability is not promised. The journal is unbounded and replay grows with its
+size; it has no compaction, backup automation, or protection against deletion of
+a final journal suffix. Shared network filesystems and multiple writers are outside
+this example. Public API references and license notes are in [UPSTREAM.md](UPSTREAM.md).
 
 ## Inspect inventory directly
 
@@ -191,9 +245,9 @@ Invalid inputs return 422 without changing stock or claiming the ID.
 
 The service mailbox serializes the stock check, update, and receipt recording,
 so concurrent requests cannot oversell and concurrent repeats allocate only once.
-This guarantee lasts only for the running VM: stock and receipts are in memory
-and reset on restart. Reservations have no expiry, cancellation, restocking, or
-storage limit yet. Persistence and recovery remain on the roadmap.
+Without a configured state directory, stock and receipts reset on restart.
+Persistent inventory retains this duplicate protection through process restarts.
+Reservations have no expiry, cancellation, restocking, or storage limit yet.
 
 ## Messages on the wire
 
@@ -243,6 +297,7 @@ Errors use `{"error":"..."}` with these statuses:
 | 413 | Message exceeds the 4 KiB application limit |
 | 422 | Receiver rejects the argument or raises an error |
 | 502 | Downstream service fails, is unavailable, or times out |
+| 503 | Inventory storage is unavailable; repair and restart before new reservations |
 
 ## Source and history
 
@@ -267,6 +322,7 @@ python3 tests/integration.py
 python3 tests/cluster.py
 python3 tests/inventory.py
 python3 tests/orders.py
+python3 tests/persistence.py
 ```
 
 Tests start independent VMs on ephemeral ports and clean them up. They cover
@@ -274,7 +330,9 @@ state, a Smalltalk client, service-to-service calls, concurrent messages,
 validation, exported selectors, downstream failure and recovery, configuration
 validation, launcher startup/shutdown/failure cleanup, inventory reservations,
 concurrent overselling and duplicate prevention, cross-service order outcomes,
-inventory timeout/retry recovery, and preservation of upstream Git history.
+inventory timeout/retry recovery, journal replay after restart/crash, storage
+failure and corruption handling, exclusive state ownership, and preservation of
+upstream Git history.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
 checks, and completed increments.
@@ -282,8 +340,8 @@ checks, and completed increments.
 ## PoC boundaries
 
 Services bind to IPv4 loopback. This is a local experiment with no authentication,
-TLS, discovery, persistence, or automatic retries. State resets when a service
-process restarts. Network operations have a two-second timeout. A failed call can
+TLS, dynamic discovery, or automatic retries. Only inventory has opt-in persistence;
+other service state resets on restart. Network operations have a two-second timeout. A failed call can
 have an unknown outcome; `addTwice:` comprises two independent updates, so it is
 not atomic and may partially succeed. Calls from other clients can interleave
 between those updates. The 4 KiB check occurs after Zinc reads the request; it is

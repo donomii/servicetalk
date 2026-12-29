@@ -48,3 +48,18 @@ Its source history is not part of the Pharo image repository imported here.
 `scripts/setup` downloads versioned upstream artifacts and verifies their
 SHA-256 digests. `runtime.lock.json` records the URLs and hashes. Downloaded
 binaries/images and local logs are ignored by Git.
+
+## Persistence API references
+
+Inventory receipt serialization, file writes, synchronization, rename, and replay
+run in Pharo using the already licensed/vendored APIs. Public source references:
+[File](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Files/File.class.st),
+[AbstractBinaryFileStream](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Files/AbstractBinaryFileStream.class.st),
+and [FileReference](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/FileSystem-Core/FileReference.class.st).
+The implementation is tested with the pinned Pharo 13 runtime above.
+
+The existing Python launcher dependency supplies only OS locking via the standard
+library's [fcntl.flock](https://docs.python.org/3/library/fcntl.html#fcntl.flock).
+Python is open source under the [PSF License and incorporated notices](https://docs.python.org/3/license.html).
+No additional third-party package or copied implementation is introduced; Python
+is supplied by the host rather than redistributed in this repository.

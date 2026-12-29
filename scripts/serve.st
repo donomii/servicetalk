@@ -11,6 +11,7 @@ role caseOf: {
         selectors := #(value addTwice:) ].
     [ 'inventory' ] -> [
         receiver := STInventory new.
+        environment at: 'ST_DATA_DIR' ifPresent: [ :directory | receiver restoreFrom: directory ].
         selectors := #(catalog reserve:quantity:withId: reservation:) ].
     [ 'orders' ] -> [
         receiver := STOrders at:

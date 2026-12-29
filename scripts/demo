@@ -2,6 +2,7 @@
 """Run two disposable Smalltalk services and a Smalltalk client, then clean up."""
 from pathlib import Path
 import argparse
+import os
 import socket
 import subprocess
 import time
@@ -18,7 +19,9 @@ def start(role, peer=None):
     command = [str(ROOT / 'scripts/serve'), role, str(port)]
     if peer:
         command.append(peer)
-    process = subprocess.Popen(command)
+    environment = os.environ.copy()
+    environment.pop('ST_DATA_DIR', None)
+    process = subprocess.Popen(command, env=environment)
     try:
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:

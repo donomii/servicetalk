@@ -1,5 +1,6 @@
 .runtime/
 .run/
+.data/
 PharoDebug.log
 *.fuel
 __pycache__/

@@ -5,6 +5,11 @@ Error subclass: #STRemoteError
     classVariableNames: ''
     package: 'ServiceTalk'!
 
+Error subclass: #STStorageError
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'ServiceTalk'!
+
 ProtoObject subclass: #STRemoteObject
     instanceVariableNames: 'endpoint'
     classVariableNames: ''
@@ -26,7 +31,7 @@ Object subclass: #STCounterFacade
     package: 'ServiceTalk'!
 
 Object subclass: #STInventory
-    instanceVariableNames: 'products reservations'
+    instanceVariableNames: 'products reservations stateDirectory journalSequence storageFailed'
     classVariableNames: ''
     package: 'ServiceTalk'!
 
@@ -148,11 +153,13 @@ enqueue: selector arguments: arguments
 !
 invoke: selector arguments: arguments
     ^ [
-        [ self json: (Dictionary newFrom: {
+        [ [ self json: (Dictionary newFrom: {
             'result' -> (receiver perform: selector withArguments: arguments) })
             status: 200 ]
             on: STRemoteError
-            do: [ :error | self error: error messageText status: 502 ]
+            do: [ :error | self error: error messageText status: 502 ] ]
+            on: STStorageError
+            do: [ :error | self error: error messageText status: 503 ]
     ] on: Error do: [ :error | self error: error messageText status: 422 ]
 !
 json: object status: code
@@ -208,7 +215,48 @@ initialize
             'sku' -> 'notebook'. 'name' -> 'Notebook'. 'available' -> 10 }).
         'pen' -> (Dictionary newFrom: {
             'sku' -> 'pen'. 'name' -> 'Pen'. 'available' -> 25 }) }.
-    reservations := Dictionary new
+    reservations := Dictionary new.
+    journalSequence := 0.
+    storageFailed := false
+! !
+
+!STInventory methodsFor: 'persistence'!
+restoreFrom: directoryName
+    | directory files expected record actual |
+    directory := directoryName asFileReference.
+    files := (directory children select: [ :file | file extension = 'json' ])
+        sorted: [ :left :right | left basenameWithoutExtension asInteger < right basenameWithoutExtension asInteger ].
+    files withIndexDo: [ :file :index |
+        file basename = (index asString , '.json') ifFalse: [ self error: 'Inventory journal sequence is incomplete' ].
+        record := STONJSON fromString: file contents.
+        ((record at: 'version') = 1 and: [ record size = 2 ])
+            ifFalse: [ self error: 'Unsupported inventory journal format' ].
+        expected := record at: 'reservation'.
+        (reservations includesKey: (expected at: 'id'))
+            ifTrue: [ self error: 'Duplicate inventory journal ID' ].
+        actual := self reserve: (expected at: 'sku') quantity: (expected at: 'quantity') withId: (expected at: 'id').
+        actual = expected ifFalse: [ self error: 'Inventory journal outcome is inconsistent' ] ].
+    journalSequence := files size.
+    stateDirectory := directory
+!
+persist: reservation
+    | pending basename payload |
+    stateDirectory ifNil: [ ^ self ].
+    storageFailed ifTrue: [ STStorageError signal: 'Inventory storage unavailable; repair and restart' ].
+    [
+        pending := stateDirectory / 'receipt.pending'.
+        pending isFile ifTrue: [ pending delete ].
+        payload := STONJSON toString: (Dictionary newFrom: {
+            'version' -> 1. 'reservation' -> reservation }).
+        (File named: pending fullName) writeStreamDo: [ :stream |
+            stream nextPutAll: payload utf8Encoded; flush; sync ].
+        basename := (journalSequence + 1) asString , '.json'.
+        pending renameTo: basename.
+        journalSequence := journalSequence + 1
+    ] on: Error do: [ :error |
+        storageFailed := true.
+        Stdio stderr nextPutAll: 'Inventory storage: ' , error messageText; lf; flush.
+        STStorageError signal: 'Inventory storage unavailable; repair and restart' ]
 ! !
 
 !STInventory methodsFor: 'validation'!
@@ -244,6 +292,7 @@ reserve: sku quantity: quantity withId: reservationId
     reservation := Dictionary newFrom: {
         'id' -> reservationId. 'sku' -> sku.
         'quantity' -> quantity. 'status' -> status }.
+    self persist: reservation.
     status = 'reserved' ifTrue: [ product at: 'available' put: available - quantity ].
     reservations at: reservationId put: reservation.
     ^ reservation copy
