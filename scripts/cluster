@@ -109,6 +109,7 @@ def run(services, stopping):
             if 'peer' in service:
                 command.append(urls[service['peer']])
             environment = os.environ.copy()
+            environment['ST_NAME'] = name
             environment.pop('ST_DATA_DIR', None)
             if 'data_dir' in service:
                 environment['ST_DATA_DIR'] = service['data_dir']

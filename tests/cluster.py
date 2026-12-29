@@ -15,6 +15,8 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
+from integration import request
+
 ROOT = Path(__file__).resolve().parents[1]
 loader = importlib.machinery.SourceFileLoader('cluster_launcher', str(ROOT / 'scripts/cluster'))
 spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -99,6 +101,11 @@ class ClusterTests(unittest.TestCase):
                 self.assertEqual(re.findall(r'^ready (\w+)', self.log.read_text(), re.M),
                                  ['store', 'front'])
                 pids = self.pids()
+                for name, role, port in [('store', 'counter', self.counter), ('front', 'facade', self.facade)]:
+                    code, status = request(port, '/status', 'GET')
+                    self.assertEqual(code, 200)
+                    self.assertEqual(status['service'], dict(name=name, role=role, url=f'http://127.0.0.1:{port}'))
+                    self.assertTrue(status['ready'])
                 result = subprocess.run([str(ROOT / 'scripts/client'),
                                          f'http://127.0.0.1:{self.facade}'],
                                         capture_output=True, text=True, timeout=15)
