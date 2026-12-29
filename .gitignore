@@ -4,3 +4,4 @@
 PharoDebug.log
 *.fuel
 __pycache__/
+smalltalk-rs/target/

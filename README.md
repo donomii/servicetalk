@@ -2,6 +2,13 @@
 
 **Smalltalk all the way down, and all the way up.**
 
+Development is now migrating incrementally to [smalltalk-rs](smalltalk-rs/README.md),
+an original Smalltalk runtime in Rust using only its standard libraries. The first
+increment is a tokenizer with Pharo compatibility checks; it cannot run services
+yet. The Pharo implementation and commands below remain the runnable reference.
+New increments are submitted as PRs for review; see the
+[migration roadmap](smalltalk-rs/ROADMAP.md).
+
 A small proof of concept for microservice talk: ordinary Smalltalk messages cross
 process boundaries over HTTP. A counter is an object in one Pharo VM. A façade
 in a second VM sends it messages. A third Smalltalk VM acts as the client.
