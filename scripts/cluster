@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Launch a configured local Pharo cluster and supervise its child processes."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def configuration(path):
+    document = json.loads(path.read_text())
+    if not isinstance(document, dict) or set(document) != {'services'}:
+        raise ValueError('configuration must contain only a services array')
+    services = document['services']
+    if not isinstance(services, list) or not services:
+        raise ValueError('services must be a nonempty array')
+    names, ports = set(), set()
+    for service in services:
+        if not isinstance(service, dict):
+            raise ValueError('each service must be an object')
+        role = service.get('role')
+        fields = {'name', 'role', 'port'} | ({'peer'} if role == 'facade' else set())
+        if role not in ('counter', 'facade') or set(service) != fields:
+            raise ValueError('each service needs name, role and port; only facade also requires peer')
+        name, port = service['name'], service['port']
+        if not isinstance(name, str) or not re.fullmatch(r'[a-z][a-z0-9-]*', name):
+            raise ValueError('service names must match [a-z][a-z0-9-]*')
+        if name in names:
+            raise ValueError(f'duplicate service name: {name}')
+        if type(port) is not int or not 1024 <= port <= 65535 or port in ports:
+            raise ValueError(f'{name}: port must be unique and an integer in 1024..65535')
+        names.add(name)
+        ports.add(port)
+    for service in services:
+        if 'peer' in service and (not isinstance(service['peer'], str) or service['peer'] not in names):
+            raise ValueError(f'{service["name"]}: peer must name a configured service')
+    ordered, pending, ready = [], list(services), set()
+    while pending:
+        available = [s for s in pending if 'peer' not in s or s['peer'] in ready]
+        if not available:
+            raise ValueError('service dependencies contain a cycle')
+        for service in available:
+            ordered.append(service)
+            pending.remove(service)
+            ready.add(service['name'])
+    return ordered
+
+
+def stop(process):
+    # Each service owns a new process group, including any VM launcher children.
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
+
+
+def check_children(processes):
+    for name, process in processes:
+        code = process.poll()
+        if code is not None:
+            raise RuntimeError(f'{name} exited with status {code}; stopping cluster')
+
+
+def run(services, stopping):
+    processes, reservations = [], {}
+    urls = {s['name']: f'http://127.0.0.1:{s["port"]}' for s in services}
+    try:
+        # Fail before launching anything if a port is occupied; never stop its owner.
+        for service in services:
+            sock = socket.socket()
+            reservations[service['name']] = sock
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind(('127.0.0.1', service['port']))
+                sock.listen(1)
+            except OSError as error:
+                raise RuntimeError(f'{service["name"]}: cannot bind {urls[service["name"]]}: {error}') from error
+        for service in services:
+            if stopping.is_set():
+                return
+            name = service['name']
+            check_children(processes)
+            reservations[name].close()
+            command = [str(ROOT / 'scripts/serve'), service['role'], str(service['port'])]
+            if 'peer' in service:
+                command.append(urls[service['peer']])
+            try:
+                process = subprocess.Popen(command, start_new_session=True)
+            except OSError as error:
+                raise RuntimeError(f'{name}: could not launch service: {error}') from error
+            processes.append((name, process))
+            deadline = time.monotonic() + 20
+            while True:
+                if stopping.is_set():
+                    return
+                check_children(processes)
+                try:
+                    with urllib.request.urlopen(urls[name] + '/health', timeout=1) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    pass
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f'{name}: not healthy within 20 seconds')
+                stopping.wait(0.05)
+            print(f'ready {name} {urls[name]} pid={process.pid}', flush=True)
+        print('Cluster ready. Press Ctrl-C to stop.', flush=True)
+        while not stopping.wait(0.1):
+            check_children(processes)
+    finally:
+        for sock in reservations.values():
+            sock.close()
+        for _, process in reversed(processes):
+            stop(process)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('config', nargs='?', type=Path, default=ROOT / 'cluster.json')
+    args = parser.parse_args()
+    stopping = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stopping.set())
+    try:
+        run(configuration(args.config), stopping)
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f'cluster: {error}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

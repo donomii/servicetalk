@@ -35,16 +35,52 @@ vary):
 {"before":0,"after":6,"expected":6}
 ```
 
-For long-running services, use two terminals:
+## Run a configured cluster
+
+Start the example in one terminal:
+
+```sh
+./scripts/cluster
+# Or: make cluster
+```
+
+The launcher reads [cluster.json](cluster.json), starts each dependency before its
+caller, and prints each service's name, URL, and process ID once `/health` responds.
+Run `./scripts/client` in another terminal. Each invocation adds six to the
+counter. Ctrl-C or SIGTERM to the launcher stops all VMs it started; it also stops
+the cluster and exits nonzero if a service exits or startup fails. It gives each
+service up to five seconds to terminate, then kills its remaining process group.
+
+To use different names or ports, copy the configuration and pass its path:
+
+```sh
+./scripts/cluster path/to/cluster.json
+```
+
+The JSON has one `services` array. Every entry needs a unique `name` (lowercase
+letters, digits, and hyphens, starting with a letter), a `role` (`counter` or
+`facade`), and a unique integer `port` from 1024 through 65535. A façade also needs
+`peer`, naming its dependency; the launcher supplies that service's loopback URL.
+Array order does not matter. Unknown fields, missing peers, and dependency cycles
+are rejected before any VM starts. Occupied ports fail before startup and their
+existing owners are left running. Startup waits up to 20 seconds per service for
+`/health`; this checks the local HTTP server, not downstream application readiness.
+Service output stays in the terminal alongside launcher diagnostics.
+
+Configuration supplies static local addresses, not dynamic network discovery.
+The launcher monitors process exits after startup; it does not restart services
+or continuously probe HTTP health. Ports are reserved during preparation, then
+released just before each VM binds them; another program could race that handoff.
+
+Individual services can still be launched in separate terminals:
 
 ```sh
 ./scripts/serve counter 19081
 ./scripts/serve facade 19082 http://127.0.0.1:19081
 ```
 
-Then run `./scripts/client` in a third terminal. Each invocation adds six to the
-counter. Use Ctrl-C in the service terminals to stop them. The optional client
-argument is the façade's base URL.
+Use Ctrl-C in the individual service terminals to stop them. The optional client
+argument is the façade's base URL, for example `./scripts/client http://127.0.0.1:19082`.
 
 ## Messages on the wire
 
@@ -115,12 +151,14 @@ make test
 # Or, without Make:
 python3 tests/verify-history.py
 python3 tests/integration.py
+python3 tests/cluster.py
 ```
 
 Tests start independent VMs on ephemeral ports and clean them up. They cover
 state, a Smalltalk client, service-to-service calls, concurrent messages,
-validation, exported selectors, downstream failure and recovery, and preservation
-of upstream Git history.
+validation, exported selectors, downstream failure and recovery, configuration
+validation, launcher startup/shutdown/failure cleanup, and preservation of upstream
+Git history.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
 checks, and completed increments.

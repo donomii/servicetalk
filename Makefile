@@ -1,10 +1,14 @@
-.PHONY: setup demo test
+.PHONY: setup demo cluster test
 setup:
 	./scripts/setup
 
 demo:
 	./scripts/demo
 
+cluster:
+	./scripts/cluster
+
 test:
 	python3 tests/verify-history.py
 	python3 tests/integration.py
+	python3 tests/cluster.py

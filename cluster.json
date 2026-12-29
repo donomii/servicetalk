@@ -1,0 +1,6 @@
+{
+  "services": [
+    {"name": "counter", "role": "counter", "port": 19081},
+    {"name": "facade", "role": "facade", "port": 19082, "peer": "counter"}
+  ]
+}

@@ -9,7 +9,7 @@ run; split the milestones below into smaller changes as needed.
 
 1. **Message capabilities — complete.** A read-only endpoint describes each
    service's explicitly exported selectors and argument counts.
-2. **Repeatable cluster startup.** A checked-in configuration names services,
+2. **Repeatable cluster startup — complete.** A checked-in configuration names services,
    their endpoints, and dependencies; one command starts and stops the example
    with useful startup errors and no orphan processes.
 3. **Inventory service.** Smalltalk objects represent products, available stock,
@@ -59,3 +59,11 @@ of production readiness or unlimited future feature work.
   material were required; existing Pharo provenance is in [UPSTREAM.md](UPSTREAM.md).
   Validation: all 11 integration tests, the counter/façade demo, and verification
   of all 377 upstream refs and 38,664 original commits passed.
+- **2026-12-29:** Added `cluster.json` and `scripts/cluster` for dependency-ordered
+  startup, static peer configuration, port checks, process supervision, and cleanup
+  on Ctrl-C/SIGTERM or failure. Seven launcher tests cover the real Smalltalk
+  workflow, both shutdown signals, invalid configuration, occupied ports, process
+  exits, partial startup failure, cancellation during startup, and readiness timeout.
+  Validation: 11 transport integration tests, seven launcher tests, the original
+  demo, and upstream-history verification passed. No new dependencies or external
+  reference material were used. Next: the inventory service.
