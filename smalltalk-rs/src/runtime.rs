@@ -144,7 +144,7 @@ impl Runtime {
             next_home: 0,
             active_homes: HashSet::new(),
             steps: 0,
-            step_limit: limit,
+            step_limit: 100_000,
             depth: 0,
         };
         for (name, parent) in [
@@ -169,6 +169,13 @@ impl Runtime {
             let parent = parent.map(|name| runtime.globals[name]);
             runtime.add_class(name.into(), parent, Vec::new());
         }
+        // Original core methods are compiled into the binary and executed by
+        // this same runtime. Bootstrap is independent of the caller's budget.
+        runtime
+            .load_file(include_str!("core.st"))
+            .expect("embedded Smalltalk core must load");
+        runtime.step_limit = limit;
+        runtime.steps = 0;
         runtime
     }
 

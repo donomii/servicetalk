@@ -7,8 +7,8 @@ Smalltalk service programs remain the application; Rust will implement the
 language, object model, and runtime facilities they need.
 
 **Current stage: tokenizer, parser, and an execution foundation.** It runs the
-original `STCounter` Smalltalk methods locally. HTTP services, inventory/orders,
-and persistence are not executable on Rust yet. The existing Pharo commands
+original `STCounter` and `STInventory` Smalltalk methods locally. HTTP services,
+remote orders, and persistence are not executable on Rust yet. The existing Pharo commands
 remain the runnable cluster implementation during migration. Pharo is a
 development comparison oracle, not linked to or invoked by the Rust binary.
 Its vendored history and notices remain intact.
@@ -88,6 +88,19 @@ The CLI prints that result using tagged JSON:
 
 Only the Rust binary and the Smalltalk source files are needed for this command;
 it does not start Pharo, Python, or another process. There is no HTTP call yet.
+
+The inventory example also uses the unchanged domain methods:
+
+```sh
+./smalltalk-rs/target/debug/smalltalk-rs run src/ServiceTalk.st examples/inventory-local.st
+```
+
+It returns the initial catalog (`notebook: 10`, `pen: 25`), a `reserved` receipt,
+`true` for an equal repeated receipt, an `outOfStock` receipt, the final catalog
+(`notebook: 8`, `pen: 25`), and nil for an unknown reservation. Results use nested
+literal arrays for inspection; dictionaries themselves are not yet JSON-encoded.
+This demonstrates local inventory behavior, without HTTP, journals, or a cluster.
+
 `run FILE...` installs/evaluates each traditional file-in in order in one runtime.
 `eval FILE` evaluates one script without file-in chunk decoding. The final result
 must be a literal value (including nested arrays); classes, ordinary instances,
@@ -111,13 +124,31 @@ copying, identity, and equality. Equal literals within one compiled unit share
 constant objects; literal arrays/byte arrays are read-only and copies are writable.
 Dynamic arrays allocate each time. Cascades evaluate their receiver once.
 
+The original [embedded core](src/core.st) implements associations (`->`, key/value
+access and equality), dictionary creation, lookup, replacement, presence/size,
+enumeration, shallow copying and equality, plus array `includes:`, `asArray`,
+`sorted` and `sorted:`. These are ordinary Smalltalk methods parsed and executed
+by this runtime, embedded at build time with no separate installed library.
+The only new native operation is string/symbol relational comparison using
+Unicode scalar order. Sorting copies its input and uses stable insertion sort
+when the comparison block orders equal elements with `<=`.
+
+Dictionary storage is a linear array of associations, compared through Smalltalk
+`=`, with no hashing. Replacement preserves the stored key; shallow copies own
+new associations and share their keys/values. Missing keys and present nil values
+remain distinct. Lookup is O(n), and adding a key copies the array; this is a
+small-example implementation, not Pharo's full hashed collection library.
+Iteration order is unspecified; comparisons deliberately sort keys where needed.
+Hash APIs, key removal, the complete collection hierarchy/protocol, and guarantees
+for mutating keys or dictionaries during enumeration are not implemented.
+
 This is still a partial runtime:
 
 - Integers are checked signed 64-bit values. Overflow and larger parsed literals
   fail explicitly; arbitrary-precision integers, fractions, and numeric class/identity
   parity outside the normal small-integer range remain to be implemented.
 - The core class hierarchy is a bootstrap subset. Full metaclasses, class variables,
-  class redefinition, dictionaries, full collections, mutable string operations,
+  class redefinition, full collections, mutable string operations,
   and Smalltalk `on:do:`/exception objects are pending. Unsupported sends fail.
 - Bindings resolve when used; there is no complete Pharo semantic-analysis pass.
   Locals start at nil, arguments are read-only, and undeclared writes fail.
@@ -142,7 +173,7 @@ python3 tests/rust_exec.py
 # Or run Rust unit tests and all three comparison suites: make test-rust
 ```
 
-The lexical test finds every `.st` file under `src`, `scripts`, `examples`, and `tests/fixtures`, scans
+The lexical test finds every `.st` file under `src`, `smalltalk-rs/src`, `scripts`, `examples`, and `tests/fixtures`, scans
 it independently with Rust and Pharo, and compares every token boundary after
 converting Pharo character positions to UTF-8 offsets. It also checks CLI failure
 reporting. Rust unit tests independently check token kinds and edge cases.
@@ -156,14 +187,21 @@ expected trees, malformed input, byte offsets, and excessive nesting. These are
 syntax checks; they do not establish execution compatibility.
 
 The execution suite loads the unchanged service definitions and original test
-objects in independent Rust and Pharo runtimes. It compares 72 results and 15
-failures, covering local counter state/validation, inheritance, class-side lookup,
+objects in independent Rust and Pharo runtimes. It compares 99 results and 25
+failures, covering local counter and inventory state/validation, dictionary copies,
+equal-key lookup, nil values, custom equality, sorting, reservation deduplication,
+out-of-stock retries, defensive copies, inheritance, class-side lookup,
 closures, nonlocal returns, `ensure:`, literal identity, mutable array iteration,
 and dynamic dispatch. Failures are compared as failures, not as equivalent
 exception classes/messages. Fourteen Rust runtime tests also verify cleanup after
 errors, runtime reuse after limits, independent instances/scopes, and cyclic-result
-rejection. A CLI check runs with an empty environment and no executable search path
-to check the Rust binary's independence from the Pharo comparison tooling.
+rejection. Seven additional collection/inventory Rust tests check explicit expected
+results, including stock and receipt preservation after rejected calls. Both local
+examples run in a CLI check with an empty environment and no executable search
+path to check independence from Pharo tooling. The embedded core participates in
+the lexical/parser comparisons (12 files, 4,842 spans and 130 declarations total).
+The execution oracle uses Pharo's own core methods; it does not install the new
+embedded core into Pharo, so result comparison remains independent.
 
 The oracle calls the existing Pharo
 [`OCScanner scanTokens:` API](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/AST-Core/OCScanner.class.st); no scanner

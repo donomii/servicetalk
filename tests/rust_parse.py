@@ -30,7 +30,7 @@ def main():
     subprocess.run([cargo, 'build', '--offline', '--locked', '--manifest-path',
                     str(ROOT / 'smalltalk-rs/Cargo.toml')], check=True)
     binary = ROOT / 'smalltalk-rs/target/debug/smalltalk-rs'
-    files = sorted(p for directory in ('src', 'scripts', 'examples', 'tests/fixtures')
+    files = sorted(p for directory in ('src', 'smalltalk-rs/src', 'scripts', 'examples', 'tests/fixtures')
                    for p in (ROOT / directory).rglob('*.st'))
     jobs = [{'label': str(p.relative_to(ROOT)), 'source': p.read_bytes().decode('utf-8'), 'corpus': True,
              'mode': 'parse-file'} for p in files]

@@ -5,7 +5,8 @@
 Development is now migrating incrementally to [smalltalk-rs](smalltalk-rs/README.md),
 an original Smalltalk runtime in Rust using only its standard libraries. Its
 tokenizer, parser, and first execution layer have Pharo compatibility checks. It
-runs the existing counter locally; HTTP services and persistence still use Pharo.
+runs the existing counter and inventory domain locally; HTTP services and
+persistence still use Pharo.
 The Pharo implementation and commands below remain the runnable cluster reference.
 New increments are submitted as PRs for review; see the
 [migration roadmap](smalltalk-rs/ROADMAP.md).
