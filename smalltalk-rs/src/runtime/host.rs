@@ -98,9 +98,17 @@ impl Runtime {
             Object::Stdout | Object::Stderr => {
                 let stderr = matches!(self.heap.objects[*id], Object::Stderr);
                 let bytes = match selector {
-                    "nextPutAll:" if arguments.len() == 1 => {
-                        Some(self.string(&arguments[0]).map(String::into_bytes))
-                    }
+                    "nextPutAll:" if arguments.len() == 1 => Some(match &arguments[0] {
+                        Value::Reference(value)
+                            if matches!(self.heap.objects[*value], Object::Bytes(..)) =>
+                        {
+                            let Object::Bytes(bytes, _) = &self.heap.objects[*value] else {
+                                unreachable!()
+                            };
+                            Ok(bytes.clone())
+                        }
+                        _ => self.string(&arguments[0]).map(String::into_bytes),
+                    }),
                     "lf" if arguments.is_empty() => Some(Ok(vec![b'\n'])),
                     "flush" if arguments.is_empty() => Some(Ok(vec![])),
                     _ => None,

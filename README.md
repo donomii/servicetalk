@@ -446,6 +446,53 @@ Errors use `{"error":"..."}` with these statuses:
 | 502 | Downstream service fails, is unavailable, or times out |
 | 503 | Service is busy, queue wait expired, or local storage is unavailable; inspect the error text |
 
+## Correlate a request
+
+A message can include an optional `requestId` with 1–64 ASCII letters, digits,
+dots, underscores or hyphens. It travels with downstream Smalltalk proxy calls
+without changing business-method arguments or response bodies:
+
+```sh
+curl -H 'Content-Type: application/json' \
+  -d '{"selector":"place:quantity:withId:","arguments":["notebook",2,"order-42"],"requestId":"checkout-42"}' \
+  http://127.0.0.1:19182/messages
+```
+
+Each service writes JSON lines to **stderr**. Filter the service/cluster log by
+`"requestId":"checkout-42"` to connect the incoming order with its outgoing
+inventory call. Records contain `event`, `requestId`, `service`, `url`, `selector`,
+`peer` and numeric `status`; they exclude argument payloads, results, error text
+and journal paths. Each complete record is written as one UTF-8 byte sequence.
+Stdout keeps its existing client/demo output.
+
+Events are `message.received` after envelope/export/arity/ID validation,
+`message.started` and `message.finished` around receiver execution, and
+`message.reply` once dispatch has a response. Remote proxies add `remote.started`
+and `remote.finished`. Status is zero on start/receipt, or when an outgoing call
+has no HTTP response; completion/reply records use the HTTP status. Local receiver
+errors, downstream failures, busy responses and queue-expiry replies retain their
+normal status codes. Busy or expired calls have no worker start/finish records;
+a disconnected caller can leave worker completion records after it has gone.
+A reply event means a response was constructed, not that the client received it.
+
+When omitted, the service generates `local-PORT-SEQUENCE` and forwards it on all
+outgoing calls for that invocation. These IDs are local to that service lifetime,
+can repeat after restart, and are visible in logs rather than added to responses.
+Supply an opaque ID when correlation must span retries/restarts or multiple
+clusters. An ID groups events; it does not deduplicate calls, provide distributed
+object identity, authenticate a caller or replace reservation/order IDs.
+Invalid IDs return 400 before execution. Requests rejected before validated
+message dispatch and health/capability/status probes do not produce these records.
+Older peers can ignore the optional field and process a call without continuing
+its trace.
+
+The worker explicitly binds the caller context for one invocation and restores
+it afterward. Child processes do not automatically inherit bindings; asynchronous
+work needs an explicit context handoff. Logs are best effort: caught output errors
+do not change the business response, and crashes/termination can leave partial
+traces. There is no log rotation, retention, timestamp/latency service or background
+collector. Capture stderr using the host's normal process supervision.
+
 ## Overload and retries
 
 Each service admits at most **32 messages**, counting the active invocation and
@@ -514,6 +561,7 @@ python3 tests/persistence.py
 python3 tests/admission.py
 python3 tests/queue_deadlines.py
 python3 tests/inspection.py
+python3 tests/diagnostics.py
 ```
 
 Tests start independent VMs on ephemeral ports and clean them up. They cover
@@ -533,6 +581,8 @@ test gate and its outstanding-count hook are not loaded by normal services.
 Inspection tests cover all four identities, read-only behavior, dependency
 outage/recovery, status/redirect/timeout policy, and both launchers passing names;
 the copied native binary also reports configured identities without runtime files.
+Diagnostics tests check ID validation/generation, concurrent isolation, cross-service
+forwarding, failure statuses, payload exclusion and optional mixed-runtime peers.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
 checks, and completed increments.

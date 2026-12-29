@@ -46,3 +46,8 @@ STGatedMailboxService subclass: #STDeadlineMailboxService
 queueWaitMilliseconds
     ^ 30
 ! !
+
+DynamicVariable subclass: #STOtherRequestContext
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'ServiceTalk-Tests'!

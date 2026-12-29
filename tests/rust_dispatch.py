@@ -82,6 +82,13 @@ def main():
     for selector, args in [('value', [1]), ('add:', []), ('add:', [1, 2])]:
         counter(f'arity {selector} {args}', [400, dict(error='Wrong argument count')],
                 body=message(selector, *args))
+    for identity in ['', 'x' * 65, '日', 'line\nnext', 'has space', None, True, 12, {}, []]:
+        counter(f'invalid requestId {identity!r}', [400, dict(error=
+                'requestId must be 1..64 ASCII letters, digits, dots, underscores or hyphens')],
+                body=json.dumps(dict(selector='add:', arguments=[1], requestId=identity)))
+    for identity in ['A', 'Z' * 64, 'a.b_C-7']:
+        counter(f'valid requestId {identity}', [200, dict(result=0)],
+                body=json.dumps(dict(selector='value', arguments=[], requestId=identity)))
     counter('initial value', [200, dict(result=0)], body=message('value'))
     counter('add', [200, dict(result=7)], body=message('add:', 7))
     for amount in ['3', None, True, -1, 1000001, 1.5]:

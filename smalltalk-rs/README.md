@@ -259,7 +259,7 @@ the inherited invocation directly instead of starting a mailbox. It does not
 override request routing, export/arity checks, error handling or serialization.
 The independent Pharo process loads the same fixture with its own Zinc objects
 and standard collections; it never loads the new embedded core.
-All 84 scenarios also have explicit expected outcomes. They cover health, service status and
+All 97 scenarios also have explicit expected outcomes. They cover health, service status and
 capabilities, method/path precedence, missing versus empty entities, malformed
 JSON and envelopes, unexported and wrong-arity messages, binary selectors,
 4096/4097-character boundaries including Unicode, typed service failures,
@@ -320,7 +320,7 @@ python3 tests/rust_processes.py
 
 Its fixture starts the mailbox setup from `STService startOn:` without opening a
 listener. **`enqueue:arguments:`, admission, invocation/JSON and `stop` are inherited
-from the shared application.** Twenty scenarios agree with independent Pharo and explicit outcomes.
+from the shared application.** Twenty-six scenarios agree with independent Pharo and explicit outcomes.
 Forty concurrent callers produce 32 successful calls and eight 503 busy replies.
 A gated worker verifies that health/capabilities and invalid envelopes bypass
 the mailbox; cancelling a caller retains its slot until its accepted work finishes.
@@ -433,7 +433,7 @@ The target runs seven focused server cases, three direct persistence cases
 and eight native cluster cases (three optional Pharo comparison cases are
 skipped by default), plus all 50 original
 integration/configuration/inventory/orders/persistence/admission tests and four
-queue-deadline cases plus three inspection cases on Rust. All 57 wire cases pass
+queue-deadline cases plus three inspection and five shared diagnostics cases on Rust. All 62 wire cases pass
 on the default Pharo backend.
 SIGINT/SIGTERM use normal OS process termination; the existing supervisor cleans
 up its child processes. The native supervision section documents the Linux x86-64 supervisor and
@@ -543,10 +543,43 @@ all roles, custom/default names, exact snapshots, method errors, no state change
 offline/recovered peers, 200/204/302/500 and a slow peer. Existing saturation tests
 also inspect a full mailbox; launcher tests verify configured identities. The
 copied-binary lifecycle test observes status with no usable PATH or source files.
-Six new dispatcher comparisons bring that suite to 84 explicit/Pharo outcomes.
+Six inspection comparisons are included in the dispatcher suite; correlation
+validation brings its total to 97 explicit/Pharo outcomes.
 Direct peer liveness does not imply available mailbox capacity or successful
 business/storage operations. Connection limits and scheduler latency apply.
-Correlation and useful request logs remain the next acceptance increment.
+Correlation and useful request logs are documented below.
+
+## Request correlation and logs
+
+Shared Smalltalk supports optional bounded `requestId` metadata in message JSON,
+propagates it through remote proxies and writes structured UTF-8 JSON lines to
+stderr. See [events, examples and limits](../README.md#correlate-a-request).
+Response bodies, business arguments and journal formats remain compatible. The
+caller and mailbox worker each bind one `STRequestContext` explicitly; proxies
+forward its ID without translating service behavior into Rust.
+
+The runtime adds only generic class-side `DynamicVariable value` and
+`value:during:` support: original per-process maps keyed by subclass, nil defaults,
+nested restoration on normal return, nonlocal return, errors, limits and termination.
+Forked processes start unbound. Independent Pharo agrees on handler timing: a
+handler sees the faulting binding while active; restoration follows unwind.
+General ProcessSpecificVariable APIs, instance access, default hooks and custom
+inheritable bindings are unsupported. Native stdout/stderr now accept byte arrays
+as well as strings so Smalltalk can supply complete UTF-8 records in one write.
+Public API references and original Pharo notices are linked in [UPSTREAM.md](../UPSTREAM.md#dynamic-binding-api-reference).
+
+Two new process tests and six new differential cases check binding isolation and
+cleanup; one stdio test checks exact Unicode and arbitrary bytes from a binary
+with no inherited environment. Five shared HTTP cases test IDs, forwarding,
+concurrent isolation, rejected IDs, unchanged responses, failure statuses and
+payload exclusion. An optional sixth case checks both mixed-runtime directions.
+Queue-deadline tests assert expired IDs have replies without worker-start records.
+The dispatcher suite adds 13 ID boundary/validation cases. Local generated IDs
+are lifetime/port scoped rather than globally unique; logs are best effort and
+reply events do not establish network delivery. There are no timestamps, rotation,
+collector, deduplication or implicit context inheritance. Correlation/diagnostics
+acceptance is now implemented; the final documented end-to-end acceptance run
+remains before overall completion.
 
 ## Journal persistence and recovery
 
@@ -754,8 +787,8 @@ without a queue execution deadline. Four `tests/queue_deadlines.py` HTTP cases o
 each backend cover saturation, tombstones, disconnected queued callers, receiver
 errors, completion before expiry, and same-ID order recovery. Capacity-only
 fixtures use a longer test policy to isolate admission from expiration. Service
-and direct-dependency inspection are implemented above; request correlation and
-diagnostics from the original roadmap remain planned Smalltalk work;
+and direct-dependency inspection, request correlation and logs are implemented
+above; final documented acceptance from the original roadmap remains;
 existing HTTP/JSON/journal, arena, numeric and durability limits still apply.
 
 Public ABI references: Linux [sigaction](https://man7.org/linux/man-pages/man2/sigaction.2.html),
@@ -811,7 +844,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (22 files, 8,261 spans and 287 declarations total).
+the lexical/parser comparisons (22 files, 8,729 spans and 295 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -834,12 +867,12 @@ neither demo is claimed as a Rust server acceptance test.
 Eight request/core Rust tests check URI boundaries, request/response relationships,
 original routing and JSON responses, export checks, status mapping, filter/search
 semantics and pending-order defensive copies. The separate dispatcher suite
-compares 84 scenarios with explicit expectations and independent Pharo objects;
+compares 97 scenarios with explicit expectations and independent Pharo objects;
 it replaces only the mailbox handoff and opens no listener.
-Seventeen process tests and twenty differential process/mailbox scenarios are
-described above. Ten HTTP server tests, seven file/core tests, six configuration/path tests,
+Nineteen process tests and twenty-six differential process/mailbox scenarios are
+described above. Ten HTTP server tests, eight file/core tests, six configuration/path tests,
 four native supervision tests and added GET/environment coverage bring the total
-to 126 Rust tests. The separate Rust server target runs 57 shared wire tests.
+to 129 Rust tests. The separate Rust server target runs 62 shared wire tests plus optional mixed correlation.
 `tests/rust_files.py` compares six file/collection results, four failures and
 final file bytes with independent Pharo; mixed persistence tests replay each
 backend's journals and check mutual exclusion in both directions.

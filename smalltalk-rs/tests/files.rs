@@ -155,3 +155,23 @@ fn retained_closed_stream_objects_do_not_retain_descriptors() {
             .is_some_and(|p| p == path)
     }));
 }
+
+#[test]
+fn stdio_writes_explicit_utf8_and_arbitrary_byte_arrays_without_text_conversion() {
+    let dir = Directory::new();
+    let file = dir.0.join("stdio.st");
+    fs::write(
+        &file,
+        "Stdio stdout nextPutAll: '雪😀' utf8Encoded; lf. Stdio stderr nextPutAll: #[0 255].",
+    )
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_smalltalk-rs"))
+        .arg("st")
+        .arg(file)
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert_eq!(output.stdout, "雪😀\n".as_bytes());
+    assert_eq!(output.stderr, [0, 255]);
+}

@@ -275,6 +275,7 @@ impl Runtime {
             depth: 0,
             handlers: Vec::new(),
             next_handler: 0,
+            dynamic_values: HashMap::new(),
         };
         let handle = thread::Builder::new()
             .name(format!("smalltalk-rs-{id}"))
@@ -446,6 +447,37 @@ impl Runtime {
         selector: &str,
         arguments: &[Value],
     ) -> Option<Answer> {
+        if let Value::Class(class) = receiver {
+            if self
+                .heap
+                .globals
+                .get("DynamicVariable")
+                .is_some_and(|base| self.inherits(*class, *base))
+            {
+                return match (selector, arguments) {
+                    ("value", []) => Some(Ok(self
+                        .dynamic_values
+                        .get(class)
+                        .cloned()
+                        .unwrap_or(Value::Nil))),
+                    ("value:during:", [value, block]) => {
+                        let old = self.dynamic_values.insert(*class, value.clone());
+                        let result = self.block(block.clone(), vec![]);
+                        match old {
+                            Some(previous) => {
+                                self.dynamic_values.insert(*class, previous);
+                            }
+                            None => {
+                                self.dynamic_values.remove(class);
+                            }
+                        }
+                        Some(result)
+                    }
+                    ("value" | "value:during:", _) => Some(Err(failure("Wrong argument count"))),
+                    _ => None,
+                };
+            }
+        }
         let Value::Reference(id) = receiver else {
             return None;
         };
