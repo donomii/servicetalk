@@ -25,6 +25,11 @@ Object subclass: #STCounterFacade
     classVariableNames: ''
     package: 'ServiceTalk'!
 
+Object subclass: #STInventory
+    instanceVariableNames: 'products reservations'
+    classVariableNames: ''
+    package: 'ServiceTalk'!
+
 !STRemoteObject class methodsFor: 'instance creation'!
 at: aUrl
     ^ self new endpoint: aUrl
@@ -188,4 +193,53 @@ value
 addTwice: amount
     counter add: amount.
     ^ counter add: amount
+! !
+
+!STInventory methodsFor: 'initialization'!
+initialize
+    super initialize.
+    products := Dictionary newFrom: {
+        'notebook' -> (Dictionary newFrom: {
+            'sku' -> 'notebook'. 'name' -> 'Notebook'. 'available' -> 10 }).
+        'pen' -> (Dictionary newFrom: {
+            'sku' -> 'pen'. 'name' -> 'Pen'. 'available' -> 25 }) }.
+    reservations := Dictionary new
+! !
+
+!STInventory methodsFor: 'validation'!
+validateId: reservationId
+    (reservationId isString and: [ reservationId size between: 1 and: 100 ])
+        ifFalse: [ self error: 'Reservation ID must be a string of 1..100 characters' ]
+! !
+
+!STInventory methodsFor: 'messages'!
+catalog
+    ^ (products keys sorted collect: [ :sku | (products at: sku) copy ]) asArray
+!
+reservation: reservationId
+    self validateId: reservationId.
+    ^ (reservations at: reservationId ifAbsent: [ ^ nil ]) copy
+!
+reserve: sku quantity: quantity withId: reservationId
+    | product existing available status reservation |
+    self validateId: reservationId.
+    sku isString ifFalse: [ self error: 'SKU must be a string' ].
+    (quantity isInteger and: [ quantity between: 1 and: 1000000 ])
+        ifFalse: [ self error: 'Quantity must be an integer from 1 to 1000000' ].
+    product := products at: sku ifAbsent: [ self error: 'Unknown SKU' ].
+    existing := reservations at: reservationId ifAbsent: [ nil ].
+    existing ifNotNil: [
+        ((existing at: 'sku') = sku and: [ (existing at: 'quantity') = quantity ])
+            ifFalse: [ self error: 'Reservation ID already used for different items' ].
+        ^ existing copy ].
+    available := product at: 'available'.
+    status := available >= quantity
+        ifTrue: [ 'reserved' ]
+        ifFalse: [ 'outOfStock' ].
+    reservation := Dictionary newFrom: {
+        'id' -> reservationId. 'sku' -> sku.
+        'quantity' -> quantity. 'status' -> status }.
+    status = 'reserved' ifTrue: [ product at: 'available' put: available - quantity ].
+    reservations at: reservationId put: reservation.
+    ^ reservation copy
 ! !

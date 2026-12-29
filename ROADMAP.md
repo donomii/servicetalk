@@ -12,7 +12,7 @@ run; split the milestones below into smaller changes as needed.
 2. **Repeatable cluster startup — complete.** A checked-in configuration names services,
    their endpoints, and dependencies; one command starts and stops the example
    with useful startup errors and no orphan processes.
-3. **Inventory service.** Smalltalk objects represent products, available stock,
+3. **Inventory service — complete.** Smalltalk objects represent products, available stock,
    and reservations, with validation and concurrent-request integration tests.
 4. **Order workflow.** A separate order service calls inventory over HTTP. An
    example client submits and retrieves orders, including out-of-stock results.
@@ -67,3 +67,13 @@ of production readiness or unlimited future feature work.
   Validation: 11 transport integration tests, seven launcher tests, the original
   demo, and upstream-history verification passed. No new dependencies or external
   reference material were used. Next: the inventory service.
+- **2026-12-29:** Added the Smalltalk inventory role and `examples/shop.json`.
+  The service exposes a seeded catalogue, stock reservations with caller-supplied
+  IDs, and receipt lookup. It records reserved/out-of-stock outcomes, rejects
+  conflicting reuse of an ID, and prevents duplicate allocation within one VM
+  lifetime. Eight new tests exercise HTTP, the Smalltalk proxy, input validation,
+  concurrent overselling prevention, duplicate requests, and conflicting requests.
+  Validation: all 26 tests, the counter/façade demo, and upstream-history verification
+  passed. No new dependencies or external reference material were used.
+  Next: an order service calling inventory over HTTP; restart durability remains
+  pending in milestone 5.

@@ -12,3 +12,4 @@ test:
 	python3 tests/verify-history.py
 	python3 tests/integration.py
 	python3 tests/cluster.py
+	python3 tests/inventory.py

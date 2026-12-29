@@ -1,0 +1,5 @@
+{
+  "services": [
+    {"name": "inventory", "role": "inventory", "port": 19181}
+  ]
+}

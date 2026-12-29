@@ -29,7 +29,7 @@ def configuration(path):
             raise ValueError('each service must be an object')
         role = service.get('role')
         fields = {'name', 'role', 'port'} | ({'peer'} if role == 'facade' else set())
-        if role not in ('counter', 'facade') or set(service) != fields:
+        if role not in ('counter', 'facade', 'inventory') or set(service) != fields:
             raise ValueError('each service needs name, role and port; only facade also requires peer')
         name, port = service['name'], service['port']
         if not isinstance(name, str) or not re.fullmatch(r'[a-z][a-z0-9-]*', name):
