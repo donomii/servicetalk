@@ -48,13 +48,14 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 
 | Area | Current Rust status | Evidence / next check |
 | --- | --- | --- |
-| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all twelve current files including embedded core, 4,842 token spans |
+| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all fourteen current files including embedded core, 5,132 token spans |
 | Token kinds, UTF-8 spans, errors | Covered for documented subset | Six Rust unit tests plus CLI failure check |
 | Expressions, blocks, literals, precedence | Covered for current corpus | Fourteen parser tests and 63 differential valid/invalid cases |
-| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all twelve files / 130 declarations match Pharo |
+| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all fourteen files / 149 declarations match Pharo |
 | Message semantics and object model | Execution foundation implemented | Unchanged counter methods, user classes, inheritance/super, DNU, closures and returns; 14 runtime tests |
-| Execution comparison | Covered for documented subset | 99 results / 25 failures compared with Pharo; error classes/messages not yet equivalent |
-| Required Pharo core APIs | Partial | Original Smalltalk associations/dictionaries and sorted arrays run unchanged local inventory; full collections and exception hierarchy pending |
+| Execution comparison | Covered for documented subset | 131 results / 29 failures compared with Pharo; native fault classes/messages not yet equivalent |
+| Required Pharo core APIs | Partial | Original Smalltalk collections and Exception/Error support local inventory and typed service error handling; broad core APIs/hierarchy remain pending |
+| Exception handling and cleanup | Abortive subset | Dynamic `on:do:`, explicit signals, message text, `pass`, nonlocal return and ensure ordering; original service status branches; 10 tests plus Pharo comparisons. Resumption/retry and specific native fault types pending |
 | Runtime lifetime and numeric parity | Partial | Arena retains allocations; GC and arbitrary-precision integers pending |
 | HTTP/JSON and mixed peers | Not implemented | Existing transport/inventory/order tests |
 | Persistent journals and recovery | Not implemented | Existing persistence tests and legacy records |
@@ -77,7 +78,9 @@ execution branch, `smalltalk-rs/003-execution`, is stacked on the parser branch 
 `dbb10cf2ee` while that PR remains open; its review is
 [PR #3](https://github.com/donomii/servicetalk/pull/3). The inventory collection
 branch, `smalltalk-rs/004-inventory-collections`, is stacked on that execution
-branch at `6e84628e99` while PR #3 remains open.
+branch at `6e84628e99` while PR #3 remains open; its review is
+[PR #4](https://github.com/donomii/servicetalk/pull/4). The exception branch,
+`smalltalk-rs/005-exceptions`, is stacked on PR #4 at `01d8288e67`.
 Later dependent increments should open stacked PRs against their immediate
 predecessor until the user merges it; independent work can target main. Check PR
 state before choosing a base. Do not rewrite branches already published.
@@ -126,6 +129,19 @@ before adding another feature.
   collections remain partial, and HTTP/JSON, journals and remote orders remain
   pending. The existing Pharo implementation and launchers are unchanged.
   Next: required exception/core protocols before HTTP and journal execution.
+- **2026-12-29, typed error handlers:** added original Smalltalk Exception/Error
+  classes and dynamic abortive handler dispatch, including explicit class/instance
+  signaling, message text, subclass selection, `pass`, and cleanup/nonlocal-return
+  propagation. Native faults are catchable generic Errors; development limits
+  remain noncatchable. The unchanged `STService invoke:arguments:` now passes
+  local status-selection checks (200/422/502/503), using a test subclass only for
+  response serialization. `examples/errors-local.st` demonstrates validation and
+  pass/cleanup without Pharo. All 51 Rust tests, 14-file syntax comparisons, and
+  131 result / 29 failure comparisons pass, plus formatting, Clippy and history
+  verification. No third-party code/dependencies were introduced; existing Pharo
+  source/launchers remain unchanged. Resumption/retry, full native fault types,
+  HTTP/JSON, concurrency and persistence remain pending. Next: JSON and the core
+  protocols needed to connect existing service dispatch to original transport.
 
 Stop the automation and report completion once the complete Rust-only cluster
 runs independently and every planned compatibility/acceptance check passes.

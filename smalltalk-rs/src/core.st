@@ -1,5 +1,34 @@
 "Original smalltalk-rs core subset. No third-party implementation is embedded.
  Dictionary uses linear association lookup; iteration order is not a contract."
+Object subclass: #Exception
+    instanceVariableNames: 'messageText'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Exception subclass: #Error
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
+!Exception class methodsFor: 'signaling'!
+signal: text
+    ^ self new messageText: text; signal
+!
+signal
+    ^ self new signal
+! !
+
+!Exception methodsFor: 'accessing'!
+messageText
+    ^ messageText ifNil: [ '' ]
+!
+messageText: text
+    messageText := text
+!
+signal: text
+    self messageText: text.
+    ^ self signal
+! !
+
 Object subclass: #Association
     instanceVariableNames: 'key value'
     classVariableNames: ''
@@ -15,6 +44,9 @@ Object subclass: #Dictionary
 !
 ~= other
     ^ (self = other) not
+!
+error: text
+    ^ Error signal: text
 ! !
 
 !Association methodsFor: 'accessing'!

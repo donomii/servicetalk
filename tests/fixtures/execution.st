@@ -59,6 +59,13 @@ cleanupFailure
 cleanupCount
     ^ cleanup
 !
+handlerReturn
+    [ [ Error signal: 'handled' ] on: Error do: [ :error | ^ 31 ] ]
+        ensure: [ cleanup := cleanup + 1 ]
+!
+protectedReturn
+    ^ [ ^ 33 ] on: Error do: [ :error | 0 ]
+!
 literal
     ^ #(1 'a')
 !
