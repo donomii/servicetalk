@@ -48,13 +48,13 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 
 | Area | Current Rust status | Evidence / next check |
 | --- | --- | --- |
-| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all ten current files, 4,138 token spans |
+| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all twelve current files including embedded core, 4,842 token spans |
 | Token kinds, UTF-8 spans, errors | Covered for documented subset | Six Rust unit tests plus CLI failure check |
 | Expressions, blocks, literals, precedence | Covered for current corpus | Fourteen parser tests and 63 differential valid/invalid cases |
-| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all ten files / 100 declarations match Pharo |
+| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all twelve files / 130 declarations match Pharo |
 | Message semantics and object model | Execution foundation implemented | Unchanged counter methods, user classes, inheritance/super, DNU, closures and returns; 14 runtime tests |
-| Execution comparison | Covered for documented subset | 72 results / 15 failures compared with Pharo; error classes/messages not yet equivalent |
-| Required Pharo core APIs | Bootstrap subset | Integers/booleans/blocks/arrays/strings; dictionaries, full collections and exception hierarchy pending |
+| Execution comparison | Covered for documented subset | 99 results / 25 failures compared with Pharo; error classes/messages not yet equivalent |
+| Required Pharo core APIs | Partial | Original Smalltalk associations/dictionaries and sorted arrays run unchanged local inventory; full collections and exception hierarchy pending |
 | Runtime lifetime and numeric parity | Partial | Arena retains allocations; GC and arbitrary-precision integers pending |
 | HTTP/JSON and mixed peers | Not implemented | Existing transport/inventory/order tests |
 | Persistent journals and recovery | Not implemented | Existing persistence tests and legacy records |
@@ -74,7 +74,10 @@ Its review is [PR #1](https://github.com/donomii/servicetalk/pull/1), merged at
 merge; the merge introduced no code changes beyond the reviewed lexer branch.
 Its review is [PR #2](https://github.com/donomii/servicetalk/pull/2). The first
 execution branch, `smalltalk-rs/003-execution`, is stacked on the parser branch at
-`dbb10cf2ee` while that PR remains open.
+`dbb10cf2ee` while that PR remains open; its review is
+[PR #3](https://github.com/donomii/servicetalk/pull/3). The inventory collection
+branch, `smalltalk-rs/004-inventory-collections`, is stacked on that execution
+branch at `6e84628e99` while PR #3 remains open.
 Later dependent increments should open stacked PRs against their immediate
 predecessor until the user merges it; independent work can target main. Check PR
 state before choosing a base. Do not rewrite branches already published.
@@ -112,6 +115,17 @@ before adding another feature.
   PATH. Binding/number/heap/core-library limitations are explicit in the README;
   this does not yet run the HTTP shop cluster. Next: extend the required core
   library and exception semantics while retaining differential execution checks.
+- **2026-12-29, local inventory collections:** added original embedded Smalltalk
+  association/dictionary methods, array search/conversion/sorting, and native
+  string comparisons. The unchanged `STInventory` runs catalog, reservation,
+  duplicate/out-of-stock receipt and lookup behavior without a Pharo process.
+  `examples/inventory-local.st` provides a runnable local workflow. All 41 Rust
+  tests, 12-file lexical/parser comparisons, and 99 result / 25 failure comparisons
+  pass, including defensive copies and state preservation after failed requests.
+  Formatting, Clippy and history verification pass. Dictionary lookup is linear,
+  collections remain partial, and HTTP/JSON, journals and remote orders remain
+  pending. The existing Pharo implementation and launchers are unchanged.
+  Next: required exception/core protocols before HTTP and journal execution.
 
 Stop the automation and report completion once the complete Rust-only cluster
 runs independently and every planned compatibility/acceptance check passes.

@@ -279,6 +279,17 @@ impl Runtime {
                 let text = self.string(&receiver)? + &self.string(&arguments[0])?;
                 Ok(self.allocate(Object::String(text)))
             }),
+            "<" | ">" | "<=" | ">=" if self.string(&receiver).is_ok() => answer!({
+                arity(arguments, 1)?;
+                let left = self.string(&receiver)?;
+                let right = self.string(&arguments[0])?;
+                Ok(Value::Boolean(match selector {
+                    "<" => left < right,
+                    ">" => left > right,
+                    "<=" => left <= right,
+                    _ => left >= right,
+                }))
+            }),
             "at:" if self.size(&receiver).is_some() => answer!({
                 arity(arguments, 1)?;
                 let index = self.index(&arguments[0], self.size(&receiver).unwrap())?;

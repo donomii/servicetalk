@@ -88,6 +88,9 @@ extra
 = other
     ^ self value = other value
 !
+hash
+    ^ self value
+!
 makeSuperReader
     ^ [ super value ]
 ! !

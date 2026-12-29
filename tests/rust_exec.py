@@ -1,4 +1,4 @@
-"""Compare execution with Pharo, including unchanged ServiceTalk counter methods.
+"""Compare execution with Pharo, including unchanged counter/inventory methods.
 
 Every snippet is project-authored trusted test material. No external source is
 evaluated. Error comparisons check failure, not exception classes/messages: the
@@ -66,6 +66,28 @@ def main():
         'STExecutionProxy new unknown: 7',
         '{3 isInteger. true isInteger. \'x\' isString. #x isString. #(1) isArray}',
         '{STExecutionLeaf new isKindOf: STExecutionBase. STCounter new isKindOf: Object}',
+        (ROOT / 'examples/inventory-local.st').read_text(),
+        "| pair old result | pair := 'key' -> 4. old := pair value. result := pair value: 7. {pair key. old. result == pair. pair value}",
+        "{('x' -> 1) = ('x' -> 1). ('x' -> 1) ~= ('x' -> 2). ('x' -> 1) = 1}",
+        "| d | d := Dictionary new. {d size. d isEmpty. d includesKey: 'x'. d at: 'x' ifAbsent: [ 3 ]}",
+        "| d called | d := Dictionary new. d at: 'x' put: nil. called := 0. {d includesKey: 'x'. d at: 'x' ifAbsent: [ called := 1 ]. called}",
+        "| d | d := Dictionary newFrom: {'x' -> 1. 'y' -> 2. 'x' -> 3}. {d size. d at: 'x'. d at: 'y'. d isNotEmpty}",
+        "| d | d := Dictionary new. d at: 'x' put: 1. d at: ('x' copy) put: 2. {d size. d at: #x}",
+        "| d a b | d := Dictionary new. a := STExecutionDerived new. b := STExecutionDerived new. d at: a put: 4. {d at: b. d includesKey: b}",
+        "| d copy | d := Dictionary newFrom: {'x' -> 1}. copy := d copy. copy at: 'x' put: 2; at: 'y' put: 3. {d size. d at: 'x'. copy size. copy at: 'x'}",
+        "| d copy | d := Dictionary newFrom: {'x' -> {1}}. copy := d copy. (copy at: 'x') at: 1 put: 2. d at: 'x'",
+        "| a b | a := Dictionary newFrom: {'x' -> 1. 'y' -> nil}. b := Dictionary newFrom: {'y' -> nil. 'x' -> 1}. {a = b. a ~= b. a = (Dictionary newFrom: {'x' -> 1. 'z' -> nil}). a = #(1 2)}",
+        "| d sum | d := Dictionary newFrom: {2 -> 3. 4 -> 5}. sum := 0. d keysAndValuesDo: [ :key :value | sum := sum + (key * value) ]. {sum. d keys sorted. d values sorted}",
+        "| d sum | d := Dictionary newFrom: {'x' -> 3. 'y' -> 5}. sum := 0. d do: [ :value | sum := sum + value ]. sum",
+        "| d keys | d := Dictionary newFrom: {'x' -> 1}. keys := d keys. keys at: 1 put: 'y'. {d includesKey: 'x'. d includesKey: 'y'}",
+        '#() sorted', '#(1) sorted', '#(3 -1 3 0 2) sorted',
+        '| a | a := {3. 2. 1}. {a sorted. a}', '#(1 3 2) sorted: [ :a :b | a >= b ]',
+        "#('pen' 'notebook') sorted", "#('b' 'A' 'a' 'Z') sorted", "#('語' '本' '日') sorted",
+        "{'a' < 'b'. 'b' > 'a'. 'a' <= 'a'. 'ab' >= 'a'. #a <= 'b'}",
+        "{#(1 2) includes: 2. #() includes: nil. #(1 2) asArray = #(1 2)}",
+        "| inventory receipt lookup | inventory := STInventory new. receipt := inventory reserve: 'pen' quantity: 3 withId: 'x'. receipt at: 'status' put: 'changed'. lookup := inventory reservation: 'x'. lookup at: 'quantity' put: 999. {(inventory reservation: 'x') at: 'status'. (inventory reservation: 'x') at: 'quantity'. (inventory catalog at: 2) at: 'available'}",
+        "| inventory catalog | inventory := STInventory new. catalog := inventory catalog. (catalog at: 1) at: 'available' put: 0. (inventory catalog at: 1) at: 'available'",
+        "| inventory | inventory := STInventory new. inventory reserve: 'notebook' quantity: 11 withId: 'no-stock'. inventory reserve: 'notebook' quantity: 1 withId: 'ok'. {(inventory reserve: 'notebook' quantity: 11 withId: 'no-stock') at: 'status'. (inventory catalog at: 1) at: 'available'}",
     ]
     invalid = [
         'STCounter new add: -1', 'STCounter new add: 1000001', 'STCounter new add: true',
@@ -74,6 +96,16 @@ def main():
         '#(1) at: 1 put: 2', '#[1] at: 1 put: 2',
         '[ :x | x := 2 ] value: 1', 'self := 3',
         'nil ifNil: [ :x | x ]',
+        "Dictionary new at: 'missing'",
+        "STInventory new reserve: 'unknown' quantity: 1 withId: 'x'",
+        "STInventory new reserve: 'pen' quantity: 0 withId: 'x'",
+        "STInventory new reserve: 'pen' quantity: true withId: 'x'",
+        "STInventory new reserve: 'pen' quantity: 1000001 withId: 'x'",
+        "STInventory new reserve: 3 quantity: 1 withId: 'x'",
+        "STInventory new reserve: 'pen' quantity: 1 withId: ''",
+        "STInventory new reservation: 3",
+        "| inventory | inventory := STInventory new. inventory reserve: 'pen' quantity: 1 withId: 'x'. inventory reserve: 'pen' quantity: 2 withId: 'x'",
+        "| inventory | inventory := STInventory new. inventory reserve: 'pen' quantity: 1 withId: 'x'. inventory reserve: 'notebook' quantity: 1 withId: 'x'",
     ]
     jobs = [{'source': source} for source in valid] + [{'source': source, 'error': True} for source in invalid]
     (ROOT / '.run').mkdir(exist_ok=True)
@@ -104,12 +136,17 @@ def main():
                                     env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=10)
         assert standalone.returncode == 0, standalone.stderr
         assert json.loads(standalone.stdout) == expected[0]['value']
+        inventory_example = ROOT / 'examples/inventory-local.st'
+        inventory = subprocess.run([str(binary), 'run', str(services), str(inventory_example)],
+                                  env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=10)
+        assert inventory.returncode == 0, inventory.stderr
+        assert json.loads(inventory.stdout) == expected[valid.index(inventory_example.read_text())]['value']
         source.write_text('1 + 2 * 3')
         evaluated = subprocess.run([str(binary), 'eval', str(source)],
                                    env={'PATH': '/nonexistent'}, capture_output=True, text=True, timeout=10)
         assert evaluated.returncode == 0 and json.loads(evaluated.stdout) == expected[2]['value']
     print(f'Execution compatibility: {len(valid)} results and {len(invalid)} failures agree with Pharo; '
-          'original STCounter methods loaded unchanged.')
+          'original STCounter and STInventory methods loaded unchanged.')
 
 
 if __name__ == '__main__':

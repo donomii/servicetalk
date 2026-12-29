@@ -1,0 +1,145 @@
+"Original smalltalk-rs core subset. No third-party implementation is embedded.
+ Dictionary uses linear association lookup; iteration order is not a contract."
+Object subclass: #Association
+    instanceVariableNames: 'key value'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #Dictionary
+    instanceVariableNames: 'entries'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
+!Object methodsFor: 'associations'!
+-> aValue
+    ^ Association new key: self value: aValue
+!
+~= other
+    ^ (self = other) not
+! !
+
+!Association methodsFor: 'accessing'!
+key: aKey value: aValue
+    key := aKey.
+    value := aValue
+!
+key
+    ^ key
+!
+value
+    ^ value
+!
+value: aValue
+    value := aValue
+!
+= other
+    (other isKindOf: Association) ifFalse: [ ^ false ].
+    ^ key = other key and: [ value = other value ]
+! !
+
+!Dictionary class methodsFor: 'instance creation'!
+newFrom: associations
+    | result |
+    result := self new.
+    associations do: [ :association |
+        result at: association key put: association value ].
+    ^ result
+! !
+
+!Dictionary methodsFor: 'initialization'!
+initialize
+    super initialize.
+    entries := #()
+! !
+
+!Dictionary methodsFor: 'accessing'!
+at: aKey ifAbsent: absent
+    entries do: [ :association |
+        aKey = association key ifTrue: [ ^ association value ] ].
+    ^ absent value
+!
+at: aKey
+    ^ self at: aKey ifAbsent: [ self error: 'Key not found' ]
+!
+at: aKey put: aValue
+    | grown |
+    entries do: [ :association |
+        aKey = association key ifTrue: [
+            association value: aValue.
+            ^ aValue ] ].
+    grown := Array new: entries size + 1.
+    entries withIndexDo: [ :association :index | grown at: index put: association ].
+    grown at: grown size put: aKey -> aValue.
+    entries := grown.
+    ^ aValue
+!
+includesKey: aKey
+    self at: aKey ifAbsent: [ ^ false ].
+    ^ true
+!
+size
+    ^ entries size
+!
+isEmpty
+    ^ entries isEmpty
+!
+isNotEmpty
+    ^ entries isNotEmpty
+!
+keys
+    ^ entries collect: [ :association | association key ]
+!
+values
+    ^ entries collect: [ :association | association value ]
+! !
+
+!Dictionary methodsFor: 'enumerating'!
+keysAndValuesDo: block
+    entries do: [ :association | block value: association key value: association value ]
+!
+do: block
+    entries do: [ :association | block value: association value ]
+! !
+
+!Dictionary methodsFor: 'copying and comparing'!
+copy
+    | result |
+    result := self class new.
+    self keysAndValuesDo: [ :aKey :aValue | result at: aKey put: aValue ].
+    ^ result
+!
+= other
+    (other isKindOf: Dictionary) ifFalse: [ ^ false ].
+    self size = other size ifFalse: [ ^ false ].
+    self keysAndValuesDo: [ :aKey :aValue |
+        (other includesKey: aKey) ifFalse: [ ^ false ].
+        aValue = (other at: aKey) ifFalse: [ ^ false ] ].
+    ^ true
+! !
+
+!Array methodsFor: 'converting and searching'!
+asArray
+    ^ self
+!
+includes: item
+    self do: [ :each | item = each ifTrue: [ ^ true ] ].
+    ^ false
+!
+sorted
+    ^ self sorted: [ :left :right | left <= right ]
+!
+sorted: precedes
+    | result index item moving |
+    result := self copy.
+    2 to: result size do: [ :position |
+        item := result at: position.
+        index := position.
+        moving := true.
+        [ index > 1 and: [ moving ] ] whileTrue: [
+            (precedes value: (result at: index - 1) value: item)
+                ifTrue: [ moving := false ]
+                ifFalse: [
+                    result at: index put: (result at: index - 1).
+                    index := index - 1 ] ].
+        result at: index put: item ].
+    ^ result
+! !
