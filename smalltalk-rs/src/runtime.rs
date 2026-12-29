@@ -1,13 +1,16 @@
-//! A single-threaded Smalltalk execution foundation. All objects/code/frames are
-//! owned by one runtime arena; garbage collection and service facilities follow.
+//! Original Smalltalk execution. One process owns the shared arena at a time;
+//! standard-library threads preserve suspended interpreter stacks.
 
 mod exceptions;
 mod json;
 mod primitives;
+mod processes;
 
 use crate::parser::{self, Declaration, Expr, Literal, Message, Method, Sequence};
-use std::collections::{HashMap, HashSet};
+use processes::Scheduler;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::sync::Arc;
 
 /// Values belong to the Runtime that produced them. Reference/class indices are
 /// arena handles, not distributed object identities or pointers into another VM.
@@ -41,6 +44,7 @@ enum Signal {
     Abort(RuntimeError),
     Return(usize, Value),
     Handled(usize, Value),
+    Terminate,
 }
 type Answer = Result<Value, Signal>;
 
@@ -64,6 +68,15 @@ enum Object {
     Message {
         selector: String,
         arguments: Vec<Value>,
+    },
+    Process(usize),
+    Semaphore {
+        excess: usize,
+        waiters: VecDeque<usize>,
+    },
+    Queue {
+        items: VecDeque<Value>,
+        waiters: VecDeque<usize>,
     },
 }
 
@@ -120,15 +133,26 @@ enum Node {
     Array(Vec<usize>),
 }
 
-pub struct Runtime {
+#[derive(Default)]
+struct Heap {
     objects: Vec<Object>,
     classes: Vec<Class>,
     globals: HashMap<String, usize>,
     environments: Vec<Environment>,
     codes: Vec<Code>,
     nodes: Vec<Node>,
-    compilation_literals: HashMap<String, Value>,
     next_home: usize,
+    global_values: HashMap<String, Value>,
+}
+
+pub struct Runtime {
+    heap: Heap,
+    scheduler: Arc<Scheduler>,
+    process: usize,
+    process_value: Value,
+    root: bool,
+    terminating: bool,
+    compilation_literals: HashMap<String, Value>,
     active_homes: HashSet<usize>,
     steps: usize,
     step_limit: usize,
@@ -150,14 +174,13 @@ impl Runtime {
 
     pub fn with_step_limit(limit: usize) -> Self {
         let mut runtime = Self {
-            objects: Vec::new(),
-            classes: Vec::new(),
-            globals: HashMap::new(),
-            environments: Vec::new(),
-            codes: Vec::new(),
-            nodes: Vec::new(),
+            heap: Heap::default(),
+            scheduler: Arc::new(Scheduler::new()),
+            process: 0,
+            process_value: Value::Nil,
+            root: true,
+            terminating: false,
             compilation_literals: HashMap::new(),
-            next_home: 0,
             active_homes: HashSet::new(),
             steps: 0,
             step_limit: 100_000,
@@ -184,7 +207,7 @@ impl Runtime {
             ("BlockClosure", Some("Object")),
             ("Message", Some("Object")),
         ] {
-            let parent = parent.map(|name| runtime.globals[name]);
+            let parent = parent.map(|name| runtime.heap.globals[name]);
             runtime.add_class(name.into(), parent, Vec::new());
         }
         // Original core methods are compiled into the binary and executed by
@@ -192,15 +215,23 @@ impl Runtime {
         runtime
             .load_file(include_str!("core.st"))
             .expect("embedded Smalltalk core must load");
+        let processor = runtime
+            .eval("ProcessorScheduler new")
+            .expect("embedded scheduler");
+        runtime
+            .heap
+            .global_values
+            .insert("Processor".into(), processor);
+        runtime.process_value = runtime.allocate(Object::Process(0));
         runtime.step_limit = limit;
         runtime.steps = 0;
         runtime
     }
 
     fn add_class(&mut self, name: String, parent: Option<usize>, slots: Vec<String>) -> usize {
-        let id = self.classes.len();
-        self.globals.insert(name.clone(), id);
-        self.classes.push(Class {
+        let id = self.heap.classes.len();
+        self.heap.globals.insert(name.clone(), id);
+        self.heap.classes.push(Class {
             name,
             parent,
             slots,
@@ -211,12 +242,16 @@ impl Runtime {
     }
 
     fn allocate(&mut self, object: Object) -> Value {
-        let id = self.objects.len();
-        self.objects.push(object);
+        let id = self.heap.objects.len();
+        self.heap.objects.push(object);
         Value::Reference(id)
     }
 
     fn tick(&mut self) -> Result<(), Signal> {
+        self.check_termination()?;
+        if self.steps != 0 && self.steps.is_multiple_of(256) {
+            self.reschedule(true)?;
+        }
         if self.steps >= self.step_limit {
             return Err(Signal::Abort(RuntimeError(
                 "Execution step limit exceeded".into(),
@@ -231,6 +266,7 @@ impl Runtime {
             Signal::Error(error) | Signal::Unhandled(error) | Signal::Abort(error) => error,
             Signal::Return(_, _) => RuntimeError("BlockCannotReturn: inactive home".into()),
             Signal::Handled(_, _) => RuntimeError("Inactive exception handler".into()),
+            Signal::Terminate => RuntimeError("Process terminated".into()),
         })
     }
 
@@ -280,6 +316,7 @@ impl Runtime {
                     ..
                 } => {
                     let class = *self
+                        .heap
                         .globals
                         .get(&class_name)
                         .ok_or_else(|| failure(format!("Unknown class {class_name}")))?;
@@ -292,9 +329,9 @@ impl Runtime {
                         self.compilation_literals.clear();
                         let code = self.compile_code(&arguments, &body)?;
                         let target = if class_side {
-                            &mut self.classes[class].class_methods
+                            &mut self.heap.classes[class].class_methods
                         } else {
-                            &mut self.classes[class].methods
+                            &mut self.heap.classes[class].methods
                         };
                         target.insert(selector, code);
                     }
@@ -321,8 +358,8 @@ impl Runtime {
             .iter()
             .map(|expr| self.compile(expr))
             .collect::<Result<_, _>>()?;
-        let id = self.codes.len();
-        self.codes.push(Code {
+        let id = self.heap.codes.len();
+        self.heap.codes.push(Code {
             arguments: arguments.to_vec(),
             temporaries: body.temporaries.clone(),
             statements,
@@ -370,8 +407,8 @@ impl Runtime {
                     .collect::<Result<_, _>>()?,
             ),
         };
-        let id = self.nodes.len();
-        self.nodes.push(node);
+        let id = self.heap.nodes.len();
+        self.heap.nodes.push(node);
         Ok(id)
     }
 
@@ -416,8 +453,8 @@ impl Runtime {
         lexical_class: Option<(usize, bool)>,
         method: bool,
     ) -> Answer {
-        let home = self.next_home;
-        self.next_home += 1;
+        let home = self.heap.next_home;
+        self.heap.next_home += 1;
         self.active_homes.insert(home);
         let context = Context {
             environment: 0,
@@ -442,7 +479,7 @@ impl Runtime {
         parent: Option<usize>,
     ) -> Answer {
         self.tick()?;
-        let code = self.codes[code].clone();
+        let code = self.heap.codes[code].clone();
         if code.arguments.len() != arguments.len() {
             return Err(failure("Wrong argument count"));
         }
@@ -453,8 +490,10 @@ impl Runtime {
         for name in code.temporaries {
             bindings.insert(name, (Value::Nil, true));
         }
-        context.environment = self.environments.len();
-        self.environments.push(Environment { parent, bindings });
+        context.environment = self.heap.environments.len();
+        self.heap
+            .environments
+            .push(Environment { parent, bindings });
         let mut value = Value::Nil;
         for node in code.statements {
             value = self.eval_node(node, &context)?;
@@ -476,7 +515,7 @@ impl Runtime {
     }
 
     fn eval_node_inner(&mut self, node: usize, context: &Context) -> Answer {
-        match self.nodes[node].clone() {
+        match self.heap.nodes[node].clone() {
             Node::Literal(value) => Ok(value),
             Node::Variable(name) => self.read(&name, context),
             Node::Assign(name, node) => {
@@ -529,13 +568,13 @@ impl Runtime {
             .iter()
             .map(|node| self.eval_node(*node, context))
             .collect::<Result<_, _>>()?;
-        let start = if matches!(&self.nodes[receiver_node], Node::Variable(name) if name == "super")
+        let start = if matches!(&self.heap.nodes[receiver_node], Node::Variable(name) if name == "super")
         {
             let (class, side) = context
                 .lexical_class
                 .ok_or_else(|| failure("super requires a method context"))?;
             Some((
-                self.classes[class]
+                self.heap.classes[class]
                     .parent
                     .ok_or_else(|| failure("No superclass"))?,
                 side,
@@ -552,14 +591,14 @@ impl Runtime {
         }
         let mut environment = Some(context.environment);
         while let Some(id) = environment {
-            if let Some((value, _)) = self.environments[id].bindings.get(name) {
+            if let Some((value, _)) = self.heap.environments[id].bindings.get(name) {
                 return Ok(value.clone());
             }
-            environment = self.environments[id].parent;
+            environment = self.heap.environments[id].parent;
         }
         if let Value::Reference(id) = context.receiver {
-            if let Object::Instance { class, slots } = &self.objects[id] {
-                if let Some(index) = self.classes[*class]
+            if let Object::Instance { class, slots } = &self.heap.objects[id] {
+                if let Some(index) = self.heap.classes[*class]
                     .slots
                     .iter()
                     .position(|slot| slot == name)
@@ -568,7 +607,11 @@ impl Runtime {
                 }
             }
         }
-        self.globals
+        if let Some(value) = self.heap.global_values.get(name) {
+            return Ok(value.clone());
+        }
+        self.heap
+            .globals
             .get(name)
             .map(|id| Value::Class(*id))
             .ok_or_else(|| failure(format!("Unknown variable {name}")))
@@ -577,18 +620,18 @@ impl Runtime {
     fn write(&mut self, name: &str, value: Value, context: &Context) -> Result<(), Signal> {
         let mut environment = Some(context.environment);
         while let Some(id) = environment {
-            if let Some((binding, writable)) = self.environments[id].bindings.get_mut(name) {
+            if let Some((binding, writable)) = self.heap.environments[id].bindings.get_mut(name) {
                 if !*writable {
                     return Err(failure("Cannot assign a method or block argument"));
                 }
                 *binding = value;
                 return Ok(());
             }
-            environment = self.environments[id].parent;
+            environment = self.heap.environments[id].parent;
         }
         if let Value::Reference(id) = context.receiver {
-            if let Object::Instance { class, slots } = &mut self.objects[id] {
-                if let Some(index) = self.classes[*class]
+            if let Object::Instance { class, slots } = &mut self.heap.objects[id] {
+                if let Some(index) = self.heap.classes[*class]
                     .slots
                     .iter()
                     .position(|slot| slot == name)
@@ -611,30 +654,33 @@ impl Runtime {
             Value::Character(_) => "Character",
             Value::Symbol(_) => "Symbol",
             Value::Class(id) => return *id,
-            Value::Reference(id) => match &self.objects[*id] {
+            Value::Reference(id) => match &self.heap.objects[*id] {
                 Object::Instance { class, .. } => return *class,
                 Object::String(_) => "String",
                 Object::Array(_, _) => "Array",
                 Object::Bytes(_, _) => "ByteArray",
                 Object::Closure { .. } => "BlockClosure",
                 Object::Message { .. } => "Message",
+                Object::Process(_) => "Process",
+                Object::Semaphore { .. } => "Semaphore",
+                Object::Queue { .. } => "SharedQueue",
             },
         };
-        self.globals[name]
+        self.heap.globals[name]
     }
 
     fn lookup(&self, class: usize, side: bool, selector: &str) -> Option<(usize, usize)> {
         let mut next = Some(class);
         while let Some(id) = next {
             let methods = if side {
-                &self.classes[id].class_methods
+                &self.heap.classes[id].class_methods
             } else {
-                &self.classes[id].methods
+                &self.heap.classes[id].methods
             };
             if let Some(code) = methods.get(selector) {
                 return Some((id, *code));
             }
-            next = self.classes[id].parent;
+            next = self.heap.classes[id].parent;
         }
         None
     }
@@ -693,7 +739,7 @@ impl Runtime {
         }
         Err(failure(format!(
             "MessageNotUnderstood: {}>>{selector}",
-            self.classes[class].name
+            self.heap.classes[class].name
         )))
     }
 
@@ -701,7 +747,7 @@ impl Runtime {
         let Value::Reference(id) = value else {
             return Err(failure("Expected block"));
         };
-        let Object::Closure { code, context } = self.objects[id].clone() else {
+        let Object::Closure { code, context } = self.heap.objects[id].clone() else {
             return Err(failure("Expected block"));
         };
         let parent = Some(context.environment);
@@ -719,7 +765,7 @@ impl Runtime {
     fn string(&self, value: &Value) -> Result<String, Signal> {
         match value {
             Value::Symbol(s) => Ok(s.clone()),
-            Value::Reference(id) => match &self.objects[*id] {
+            Value::Reference(id) => match &self.heap.objects[*id] {
                 Object::String(s) => Ok(s.clone()),
                 _ => Err(failure("Expected string")),
             },
@@ -729,7 +775,7 @@ impl Runtime {
 
     fn array(&self, value: &Value) -> Result<Vec<Value>, Signal> {
         if let Value::Reference(id) = value {
-            if let Object::Array(values, _) = &self.objects[*id] {
+            if let Object::Array(values, _) = &self.heap.objects[*id] {
                 return Ok(values.clone());
             }
         }
@@ -752,7 +798,7 @@ impl Runtime {
                 if !seen.insert(*id) {
                     return Err(RuntimeError("Cannot encode cyclic result".into()));
                 }
-                let literal = match &self.objects[*id] {
+                let literal = match &self.heap.objects[*id] {
                     Object::String(s) => Literal::String(s.clone()),
                     Object::Bytes(bytes, _) => Literal::Bytes(bytes.clone()),
                     Object::Array(values, _) => Literal::Array(

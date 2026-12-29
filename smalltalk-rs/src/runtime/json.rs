@@ -50,7 +50,7 @@ impl Runtime {
             }
             Json::Object(values) => {
                 let dictionary = self.send(
-                    Value::Class(self.globals["Dictionary"]),
+                    Value::Class(self.heap.globals["Dictionary"]),
                     "new",
                     vec![],
                     None,
@@ -87,7 +87,7 @@ impl Runtime {
         match value {
             Value::Symbol(s) => account_string(string_bytes, s.len())?,
             Value::Reference(id) => {
-                if let Object::String(s) = &self.objects[*id] {
+                if let Object::String(s) = &self.heap.objects[*id] {
                     account_string(string_bytes, s.len())?;
                 }
             }
@@ -100,10 +100,10 @@ impl Runtime {
             Value::Float(bits) => Json::Float(f64::from_bits(*bits)),
             Value::Symbol(s) => Json::String(s.clone()),
             Value::Reference(id) => {
-                if !matches!(self.objects[*id], Object::String(_)) && !seen.insert(*id) {
+                if !matches!(self.heap.objects[*id], Object::String(_)) && !seen.insert(*id) {
                     return Err(failure("Cannot encode shared or cyclic JSON container"));
                 }
-                let result = match self.objects[*id].clone() {
+                let result = match self.heap.objects[*id].clone() {
                     Object::String(s) => Json::String(s),
                     Object::Array(values, _) => Json::Array(
                         values
@@ -112,14 +112,14 @@ impl Runtime {
                             .collect::<Result<_, _>>()?,
                     ),
                     Object::Instance { class, .. }
-                        if self.inherits(class, self.globals["Dictionary"]) =>
+                        if self.inherits(class, self.heap.globals["Dictionary"]) =>
                     {
                         let keys = self.send(value.clone(), "keys", vec![], None)?;
                         let mut members = Vec::new();
                         for key in self.array(&keys)? {
                             let length = match &key {
                                 Value::Symbol(s) => s.len(),
-                                Value::Reference(id) => match &self.objects[*id] {
+                                Value::Reference(id) => match &self.heap.objects[*id] {
                                     Object::String(s) => s.len(),
                                     _ => return Err(failure("Expected string JSON key")),
                                 },
