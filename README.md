@@ -31,6 +31,15 @@ ST_BACKEND=rust ./scripts/cluster examples/shop.json
 ST_BACKEND=rust ./scripts/cluster examples/shop-persistent.json
 ```
 
+Check a configuration and print its dependency order using only the Rust binary:
+
+```sh
+./smalltalk-rs/target/debug/smalltalk-rs check-config examples/shop-persistent.json
+```
+
+The [configuration check](smalltalk-rs/README.md#native-configuration-checking)
+executes Smalltalk validation without starting services or creating state.
+
 The binary also [runs the existing Smalltalk scripts directly](smalltalk-rs/README.md#inbound-http-and-rust-clusters)
 without a Python launcher, including persistent inventory/orders services.
 Rust and Pharo can replay each other's version-1 journals; stop the current owner

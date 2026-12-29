@@ -28,6 +28,7 @@ test-rust:
 	python3 tests/rust_dispatch.py
 	python3 tests/rust_processes.py
 	python3 tests/rust_files.py
+	python3 tests/rust_config.py
 
 test-rust-server:
 	$(CARGO) build --offline --locked --manifest-path smalltalk-rs/Cargo.toml

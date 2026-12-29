@@ -20,6 +20,16 @@ impl Runtime {
         Self::result(answer)
     }
 
+    /// Parse a document while preserving floating-point exponent tokens.
+    /// This is separate from STONJSON's service-data number conventions.
+    pub fn json_parse_with_float_exponents(&mut self, source: &str) -> Result<Value, RuntimeError> {
+        self.steps = 0;
+        let value =
+            json::parse_with_float_exponents(source).map_err(|e| RuntimeError(e.to_string()))?;
+        let answer = self.import_json(value);
+        Self::result(answer)
+    }
+
     /// Encode ordinary service values as wire JSON, distinct from tagged CLI
     /// inspection. Match STONJSON's rejection of shared container references,
     /// including cycles; unsupported types also fail.

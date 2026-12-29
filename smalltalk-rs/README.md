@@ -6,12 +6,13 @@ projects, parser generators, HTTP frameworks, or JSON packages. The existing
 Smalltalk service programs remain the application; Rust will implement the
 language, object model, and runtime facilities they need.
 
-**Current stage: both in-memory HTTP demo clusters run independently on Rust.**
+**Current stage: both HTTP demo clusters and compatible journals run on Rust.**
 The unchanged service, proxy, counter/facade and inventory/orders classes execute
 with an original HTTP listener/client, JSON, Smalltalk processes and mailbox
 admission. Existing serve/client scripts and configurations select Rust with
-`ST_BACKEND=rust`; the default backend remains Pharo. Journal persistence and full
-language/runtime parity are still pending. Pharo is a
+`ST_BACKEND=rust`; the default backend remains Pharo. A native `check-config`
+command validates cluster files and plans startup order using Smalltalk. Native
+process supervision and full language/runtime parity remain pending. Pharo is a
 development comparison oracle, not linked to or invoked by the Rust binary.
 Its vendored history and notices remain intact.
 
@@ -582,6 +583,67 @@ Public API references: [Rust file locking and sync](https://doc.rust-lang.org/st
 and [same-filesystem rename](https://doc.rust-lang.org/std/fs/fn.rename.html).
 The implementation is original code using these standard-library APIs.
 
+
+## Native configuration checking
+
+The standalone binary validates the existing cluster JSON schema and prints a
+normalized array of services in dependency order:
+
+```sh
+./smalltalk-rs/target/debug/smalltalk-rs check-config cluster.json
+./smalltalk-rs/target/debug/smalltalk-rs check-config examples/shop-persistent.json
+```
+
+`check-config` takes exactly one file. Success prints JSON to stdout and returns
+zero; invalid input prints a diagnostic to stderr, leaves stdout empty and returns
+nonzero. It reads the configuration and resolves paths but does not bind ports,
+probe health, create state directories, acquire state locks or start services.
+An occupied service port does not invalidate this configuration-only check.
+`ST_DATA_DIR`/`ST_ROLE` in the caller's environment do not affect the check.
+
+The new original [STClusterConfiguration](../src/ServiceTalk-Cluster.st) class
+performs the schema, role/field/name/port/peer validation and dependency ordering
+through normal Smalltalk execution. The binary embeds this source along with its
+existing core; a copied binary works from an empty directory with unusable PATH.
+Rust provides bounded JSON loading, generic blank-string/path host calls and
+command glue. It contains no configuration role table or dependency algorithm.
+This policy can be reused by the future native supervisor. The existing Python
+launcher remains the operational supervisor during this increment.
+
+The accepted schema matches `scripts/cluster`: a sole nonempty `services` array;
+unique ASCII service names and integer ports in 1024..65535; exact per-role fields;
+configured peers for facade/orders; optional nonblank data_dir for inventory/orders;
+and no dependency cycles. Input order is retained within each available dependency
+batch, matching the existing launcher's observable ordering. State paths resolve
+relative to the real configuration file's parent, following symbolic links before
+`..` and preserving nonblank leading/trailing spaces. Missing state directories
+are normalized without creation. Duplicate JSON keys use the last value.
+Configuration numbers preserve the integer/float token distinction: `18000` is
+an integer port; `18000.0` and `18e3` are rejected. The existing STONJSON service
+number behavior is unchanged.
+
+Six Rust tests and `tests/rust_config.py` cover generated DAGs, all example files,
+invalid fields/types/names/ports/peers/cycles, Unicode/blank paths, symlinks and
+missing components, input paths with quotes/newlines, direct copied-binary use,
+occupied ports without binding, invalid command arguments, and state left untouched.
+The Python launcher supplies an independent configuration oracle. Sixteen policy
+cases also execute on Pharo with its own collections and test-only host adapters;
+the Rust core is not loaded into that oracle.
+
+Limits: checks use the existing 4 MiB / 64-level / 100,000-node JSON bounds,
+i64/finite-f64 numbers, a 10,000,000-step interpreter budget and retained arena.
+Path resolution follows at most 40 symlinks and is tested on Linux; it is not a
+filesystem permission, availability or security check. Resolution of nonexistent
+or inaccessible components is best-effort; startup must still validate actual
+resources. Native readiness, process supervision, signal handling and shutdown
+acceptance remain pending. No runtime fallback or third-party dependency is added.
+
+Public behavioral references: [Python JSON number decoding](https://docs.python.org/3/library/json.html#json-to-py-table),
+[Path.resolve](https://docs.python.org/3/library/pathlib.html#pathlib.Path.resolve),
+and Rust [path components](https://doc.rust-lang.org/std/path/enum.Component.html)
+/ [symlink reading](https://doc.rust-lang.org/std/fs/fn.read_link.html).
+Only API behavior was referenced; the implementation is original.
+
 ## Compatibility oracle
 
 With the existing pinned Pharo runtime installed (`./scripts/setup`), run:
@@ -594,7 +656,7 @@ python3 tests/rust_json.py
 python3 tests/rust_http.py
 python3 tests/rust_dispatch.py
 python3 tests/rust_processes.py
-# Or run Rust unit tests and all eight comparison suites: make test-rust
+# Or run Rust unit tests and all nine comparison suites: make test-rust
 ```
 
 The lexical test finds every `.st` file under `src`, `smalltalk-rs/src`, `scripts`, `examples`, and `tests/fixtures`, scans
@@ -626,7 +688,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (19 files, 6,977 spans and 267 declarations total).
+the lexical/parser comparisons (22 files, 7,765 spans and 278 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -652,8 +714,8 @@ semantics and pending-order defensive copies. The separate dispatcher suite
 compares 78 scenarios with explicit expectations and independent Pharo objects;
 it replaces only the mailbox handoff and opens no listener.
 Sixteen process tests and eighteen differential process/mailbox scenarios are
-described above. Ten HTTP server tests and seven file/core tests bring the total to 114 Rust
-tests. The separate Rust server target reuses all 50 existing wire tests.
+described above. Ten HTTP server tests, seven file/core tests and six configuration/path tests
+bring the total to 120 Rust tests. The separate Rust server target reuses all 50 existing wire tests.
 `tests/rust_files.py` compares six file/collection results, four failures and
 final file bytes with independent Pharo; mixed persistence tests replay each
 backend's journals and check mutual exclusion in both directions.
