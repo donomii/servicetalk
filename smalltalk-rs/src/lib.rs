@@ -1,5 +1,8 @@
-//! The first stage of smalltalk-rs: source tokens, not yet a parser or interpreter.
+//! Source tokens and syntax trees for smalltalk-rs; execution is a later stage.
 //! Written for this project; uses only the Rust standard library.
+
+pub mod parser;
+pub mod syntax_json;
 
 use std::fmt;
 use std::ops::Range;

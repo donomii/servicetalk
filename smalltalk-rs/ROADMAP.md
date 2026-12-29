@@ -19,6 +19,8 @@ compatibility may follow only where required by the existing project.
    differential token boundaries against the current `.st` corpus.
 2. **Parsing:** expressions and Smalltalk message precedence, blocks/temporaries,
    cascades/returns, literal/dynamic arrays, then file-in chunks and methods.
+   Implemented for the current ServiceTalk corpus; broader Pharo syntax remains
+   outside scope. Execution and semantic validation are next.
 3. **Execution:** values, lexical environments, closures and nonlocal returns,
    classes/instances/inheritance, dynamic dispatch, `super`, and
    `doesNotUnderstand:`. Compare independent snippets with Pharo at each step.
@@ -44,9 +46,10 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 
 | Area | Current Rust status | Evidence / next check |
 | --- | --- | --- |
-| Existing `.st` token boundaries | Covered by first increment | `tests/rust_lex.py`: all six current files, 2,942 token spans |
+| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all seven current files, 3,601 token spans |
 | Token kinds, UTF-8 spans, errors | Covered for documented subset | Six Rust unit tests plus CLI failure check |
-| File-in chunks and method syntax | Not implemented | Parse the unchanged existing files |
+| Expressions, blocks, literals, precedence | Covered for current corpus | Fourteen parser tests and 63 differential valid/invalid cases |
+| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all seven files / 70 declarations match Pharo |
 | Message semantics and object model | Not implemented | Differential snippets; execute counter methods |
 | Required Pharo core APIs | Not implemented | Explicit API inventory, behavior tests |
 | HTTP/JSON and mixed peers | Not implemented | Existing transport/inventory/order tests |
@@ -62,6 +65,9 @@ and no third-party implementation dependencies.
 ## Review and delivery
 
 First branch: `smalltalk-rs/001-lexer`, based on `origin/main` at `97508671cd`.
+Its review is [PR #1](https://github.com/donomii/servicetalk/pull/1), merged at
+`6486571fc7`. The parser branch, `smalltalk-rs/002-parser`, targets main at that
+merge; the merge introduced no code changes beyond the reviewed lexer branch.
 Later dependent increments should open stacked PRs against their immediate
 predecessor until the user merges it; independent work can target main. Check PR
 state before choosing a base. Do not rewrite branches already published.
@@ -79,6 +85,15 @@ before adding another feature.
   Offline Cargo tests, formatting, and Clippy passed. All 50 existing integration
   tests, both Pharo demos, and upstream-history verification also passed.
   Parsing and execution remain unimplemented. The existing Pharo runtime is unchanged.
+- **2026-12-29, parser:** added owned syntax trees, an original recursive-descent
+  parser, chunk/method parsing, and `parse`, `parse-method`, and `parse-file` CLI
+  modes. Decoded literals and receiver/argument grouping agree with Pharo across
+  all seven current source files (70 declarations) and 63 focused valid/invalid
+  cases. All 20 Rust tests, both differential suites, formatting, Clippy, and
+  upstream-history verification passed. No third-party dependencies or copied
+  parser implementation were introduced. Existing Pharo runtime source was not
+  modified; its HTTP demos/tests are unchanged. Next: execute parsed Smalltalk
+  with values, environments, dynamic message sends, and closures.
 
 Stop the automation and report completion once the complete Rust-only cluster
 runs independently and every planned compatibility/acceptance check passes.
