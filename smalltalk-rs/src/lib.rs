@@ -2,6 +2,7 @@
 //! Written for this project; uses only the Rust standard library.
 
 pub mod parser;
+pub mod runtime;
 pub mod syntax_json;
 
 use std::fmt;

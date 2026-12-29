@@ -18,7 +18,7 @@ def main():
     subprocess.run([cargo, 'build', '--offline', '--locked', '--manifest-path',
                     str(ROOT / 'smalltalk-rs/Cargo.toml')], check=True)
     binary = ROOT / 'smalltalk-rs/target/debug/smalltalk-rs'
-    paths = sorted(p for directory in ('src', 'scripts', 'tests/fixtures')
+    paths = sorted(p for directory in ('src', 'scripts', 'examples', 'tests/fixtures')
                    for p in (ROOT / directory).rglob('*.st'))
     total = 0
     for path in paths:
