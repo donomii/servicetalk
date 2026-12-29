@@ -24,6 +24,8 @@ compatibility may follow only where required by the existing project.
 3. **Execution:** values, lexical environments, closures and nonlocal returns,
    classes/instances/inheritance, dynamic dispatch, `super`, and
    `doesNotUnderstand:`. Compare independent snippets with Pharo at each step.
+   The first execution foundation runs unchanged counter methods. Full metaclasses,
+   complete binding validation, garbage collection, and numeric parity remain.
 4. **Required core library:** collections, strings/symbols, numbers, exceptions,
    streams/files, environment, and process/semaphore behavior used by ServiceTalk.
    Keep language-level behavior in Smalltalk where practical.
@@ -46,12 +48,14 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 
 | Area | Current Rust status | Evidence / next check |
 | --- | --- | --- |
-| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all seven current files, 3,601 token spans |
+| Existing `.st` token boundaries | Covered | `tests/rust_lex.py`: all ten current files, 4,138 token spans |
 | Token kinds, UTF-8 spans, errors | Covered for documented subset | Six Rust unit tests plus CLI failure check |
 | Expressions, blocks, literals, precedence | Covered for current corpus | Fourteen parser tests and 63 differential valid/invalid cases |
-| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all seven files / 70 declarations match Pharo |
-| Message semantics and object model | Not implemented | Differential snippets; execute counter methods |
-| Required Pharo core APIs | Not implemented | Explicit API inventory, behavior tests |
+| File-in chunks and method syntax | Covered for current corpus | Canonical trees for all ten files / 100 declarations match Pharo |
+| Message semantics and object model | Execution foundation implemented | Unchanged counter methods, user classes, inheritance/super, DNU, closures and returns; 14 runtime tests |
+| Execution comparison | Covered for documented subset | 72 results / 15 failures compared with Pharo; error classes/messages not yet equivalent |
+| Required Pharo core APIs | Bootstrap subset | Integers/booleans/blocks/arrays/strings; dictionaries, full collections and exception hierarchy pending |
+| Runtime lifetime and numeric parity | Partial | Arena retains allocations; GC and arbitrary-precision integers pending |
 | HTTP/JSON and mixed peers | Not implemented | Existing transport/inventory/order tests |
 | Persistent journals and recovery | Not implemented | Existing persistence tests and legacy records |
 | Concurrency, admission and failures | Not implemented | Existing admission tests plus bounded waiting |
@@ -68,6 +72,9 @@ First branch: `smalltalk-rs/001-lexer`, based on `origin/main` at `97508671cd`.
 Its review is [PR #1](https://github.com/donomii/servicetalk/pull/1), merged at
 `6486571fc7`. The parser branch, `smalltalk-rs/002-parser`, targets main at that
 merge; the merge introduced no code changes beyond the reviewed lexer branch.
+Its review is [PR #2](https://github.com/donomii/servicetalk/pull/2). The first
+execution branch, `smalltalk-rs/003-execution`, is stacked on the parser branch at
+`dbb10cf2ee` while that PR remains open.
 Later dependent increments should open stacked PRs against their immediate
 predecessor until the user merges it; independent work can target main. Check PR
 state before choosing a base. Do not rewrite branches already published.
@@ -94,6 +101,17 @@ before adding another feature.
   parser implementation were introduced. Existing Pharo runtime source was not
   modified; its HTTP demos/tests are unchanged. Next: execute parsed Smalltalk
   with values, environments, dynamic message sends, and closures.
+- **2026-12-29, execution foundation:** implemented an original arena-based runtime,
+  compiled code/literal storage, class/instance method lookup, fields, lexical
+  `super`, DNU messages, captured scopes, nonlocal returns, and `ensure:` cleanup.
+  A bootstrap core protocol runs the unchanged `STCounter` methods and the new
+  `examples/counter-local.st` without Pharo, Python, or external dependencies.
+  All 34 Rust tests, lexical/parser comparisons for ten files, and 72 result / 15
+  failure comparisons with Pharo pass, along with formatting, Clippy, and history
+  verification. The Rust binary also runs with an empty environment and unusable
+  PATH. Binding/number/heap/core-library limitations are explicit in the README;
+  this does not yet run the HTTP shop cluster. Next: extend the required core
+  library and exception semantics while retaining differential execution checks.
 
 Stop the automation and report completion once the complete Rust-only cluster
 runs independently and every planned compatibility/acceptance check passes.

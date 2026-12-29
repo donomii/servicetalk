@@ -22,3 +22,4 @@ test-rust:
 	$(CARGO) test --offline --locked --manifest-path smalltalk-rs/Cargo.toml
 	python3 tests/rust_lex.py
 	python3 tests/rust_parse.py
+	python3 tests/rust_exec.py

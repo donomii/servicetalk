@@ -1,9 +1,33 @@
 use std::{env, fs, process::ExitCode};
 
+const USAGE: &str =
+    "usage: smalltalk-rs {lex|parse|parse-method|parse-file|eval|run} FILE [FILE...]";
+
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() >= 2 && (args[0] == "eval" || args[0] == "run") {
+        let mut runtime = smalltalk_rs::runtime::Runtime::new();
+        let mut result = smalltalk_rs::runtime::Value::Nil;
+        if args[0] == "eval" && args.len() != 2 {
+            return Err("usage: smalltalk-rs eval FILE".into());
+        }
+        for path in &args[1..] {
+            let source = fs::read_to_string(path).map_err(|e| e.to_string())?;
+            result = if args[0] == "eval" {
+                runtime.eval(&source)
+            } else {
+                runtime.load_file(&source)
+            }
+            .map_err(|e| e.to_string())?;
+        }
+        println!(
+            "{}",
+            runtime.value_json(&result).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
     if args.len() != 2 {
-        return Err("usage: smalltalk-rs {lex|parse|parse-method|parse-file} FILE".into());
+        return Err(USAGE.into());
     }
     let source = fs::read_to_string(&args[1]).map_err(|e| e.to_string())?;
     match args[0].to_str() {
@@ -31,7 +55,7 @@ fn run() -> Result<(), String> {
                 &smalltalk_rs::parser::parse_file(&source).map_err(|e| e.to_string())?
             )
         ),
-        _ => return Err("usage: smalltalk-rs {lex|parse|parse-method|parse-file} FILE".into()),
+        _ => return Err(USAGE.into()),
     }
     Ok(())
 }
