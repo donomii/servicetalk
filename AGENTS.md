@@ -33,3 +33,11 @@ The all-hours, unrestricted task size, sequential work, and PR-only instructions
 supersede the previous small-task, business-hours and direct-to-main automation.
 The old Pharo cluster roadmap remains historical
 context; the migration roadmap is the current plan.
+
+## Example acceptance status
+
+As of 2026-12-30, the documented smalltalk-rs example acceptance is complete on
+the unmerged review stack. See [smalltalk-rs/ACCEPTANCE.md](smalltalk-rs/ACCEPTANCE.md).
+Stop the scheduled implementation loop rather than adding features indefinitely.
+Further work requires a new user-directed scope; retain the PR-only workflow and
+all history/provenance rules. This is example compatibility, not full Pharo parity.

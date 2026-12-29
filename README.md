@@ -2,23 +2,19 @@
 
 **Smalltalk all the way down, and all the way up.**
 
-Development is now migrating incrementally to [smalltalk-rs](smalltalk-rs/README.md),
-an original Smalltalk runtime in Rust using only its standard libraries. Its
-tokenizer, parser, and first execution layer have Pharo compatibility checks. It
-runs the shared counter/facade and inventory/orders HTTP clusters, including
-compatible journal persistence and recovery.
-Typed error handlers also execute the service's original error-status selection locally.
-Original JSON parsing/encoding supports its existing data calls; try the
-[local JSON example](smalltalk-rs/README.md#wire-json).
-Its original HTTP client now runs the unchanged Smalltalk remote proxy against
-Pharo peers; try the [mixed-runtime counter example](smalltalk-rs/README.md#outbound-http).
-The original request router and dispatcher also run in
-[in-process compatibility tests](smalltalk-rs/README.md#request-routing-and-dispatch),
-and the [original mailbox and admission logic](smalltalk-rs/README.md#processes-and-the-service-mailbox)
-now run with real Smalltalk processes and an original Rust HTTP listener.
-The Pharo implementation remains the default reference backend.
-New increments are submitted as PRs for review; see the
-[migration roadmap](smalltalk-rs/ROADMAP.md).
+The documented ServiceTalk example now runs on [smalltalk-rs](smalltalk-rs/README.md),
+an original Smalltalk implementation in Rust using only core/alloc/std. Separate
+service processes execute shared Smalltalk over HTTP, including persistent order
+and inventory workflows, bounded admission/queue waiting, service inspection and
+correlated request logs. No Pharo, Python, Bash or third-party crate is required
+by the Rust runtime. Pharo remains the compatibility oracle and default backend
+for the older wrappers; its original history and notices are preserved.
+
+The [acceptance report](smalltalk-rs/ACCEPTANCE.md) records the complete runnable
+example and remaining language/runtime limits. Completion refers to the tested
+migration PR stack, which remains unmerged for user review; `origin/main` has not
+been advanced automatically. See the [roadmap](smalltalk-rs/ROADMAP.md) for the
+review order. The scheduled implementation work stops at this acceptance scope.
 
 Run both demos or a configured cluster using only the Rust binary on Linux x86-64
 (after installing a Rust toolchain; no Pharo, Python, Bash or external runtime):

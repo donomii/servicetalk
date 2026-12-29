@@ -1,5 +1,6 @@
-.PHONY: setup demo cluster test test-rust test-rust-server
+.PHONY: setup demo cluster test test-rust test-rust-server test-rust-acceptance
 CARGO ?= cargo
+RUST_ACCEPTANCE_TARGET ?= smalltalk-rs/target
 setup:
 	./scripts/setup
 
@@ -47,3 +48,7 @@ test-rust-server:
 	ST_BACKEND=rust python3 tests/queue_deadlines.py
 	ST_BACKEND=rust python3 tests/inspection.py
 	ST_BACKEND=rust python3 tests/diagnostics.py
+
+test-rust-acceptance:
+	$(CARGO) build --release --offline --locked --manifest-path smalltalk-rs/Cargo.toml --target-dir "$(RUST_ACCEPTANCE_TARGET)"
+	ST_NATIVE_BINARY="$(abspath $(RUST_ACCEPTANCE_TARGET))/release/smalltalk-rs" python3 tests/rust_acceptance.py
