@@ -23,6 +23,8 @@ run; split the milestones below into smaller changes as needed.
    unfinished requests can be listed and explicitly recovered by their saved IDs.
 6. **Failure limits.** Bound outstanding work and time spent waiting. Demonstrate
    dependency outages, recovery, and safe retry rules without duplicating updates.
+   Admission is capped at 32 active/queued messages per service; queue waiting
+   deadlines remain to be implemented.
 7. **Inspection and diagnostics.** Service identity, dependency readiness, request
    correlation, and useful logs make a cross-service request understandable.
 8. **Complete runnable example.** Document and automate the acceptance scenario
@@ -125,3 +127,14 @@ of production readiness or unlimited future feature work.
   original commits passed. No new dependencies or external references were
   required. Next: bounded outstanding work and failure
   limits in milestone 6.
+- **2026-12-29:** Bounded Smalltalk message admission to 32 active/queued requests
+  per service, with atomic admission and immediate JSON 503 responses for excess
+  work. Zinc allows 64 connections to leave room for inspection and busy replies.
+  Slots remain occupied until execution completes, even when the caller leaves.
+  Three new HTTP tests cover exact saturation, rejection without execution,
+  downstream overload followed by order recovery, repeated receiver failures,
+  and disconnected clients. Validation: all 50 tests, both end-to-end demos,
+  and verification of all 377 upstream refs and 38,664 original commits passed.
+  Public API references and existing Pharo license
+  provenance are in [UPSTREAM.md](UPSTREAM.md); no new dependency was added.
+  Next: bound queue waiting while preserving safe retry and cancellation semantics.

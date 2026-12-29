@@ -15,3 +15,4 @@ test:
 	python3 tests/inventory.py
 	python3 tests/orders.py
 	python3 tests/persistence.py
+	python3 tests/admission.py

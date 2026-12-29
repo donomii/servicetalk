@@ -63,3 +63,15 @@ library's [fcntl.flock](https://docs.python.org/3/library/fcntl.html#fcntl.flock
 Python is open source under the [PSF License and incorporated notices](https://docs.python.org/3/license.html).
 No additional third-party package or copied implementation is introduced; Python
 is supplied by the host rather than redistributed in this repository.
+
+## Admission and concurrency API references
+
+The mailbox admission lock uses Pharo's existing
+[Semaphore](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Kernel/Semaphore.class.st)
+mutual exclusion API. The HTTP connection limit uses
+[ZnServer](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnServer.class.st)
+and its
+[managed connection implementation](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/Zinc-HTTP/ZnManagingMultiThreadedServer.class.st).
+These sources are already vendored with their original license notices; no
+additional implementation is copied. Behavior is tested with the pinned Pharo 13
+runtime, including mailbox saturation and receiver failure.

@@ -353,7 +353,35 @@ Errors use `{"error":"..."}` with these statuses:
 | 413 | Message exceeds the 4 KiB application limit |
 | 422 | Receiver rejects the argument or raises an error |
 | 502 | Downstream service fails, is unavailable, or times out |
-| 503 | Local service storage is unavailable; repair and restart before new writes |
+| 503 | Service is busy, or local storage is unavailable; inspect the error text |
+
+## Overload and retries
+
+Each service admits at most **32 messages**, counting the active invocation and
+all queued work. Admission is atomic across concurrent HTTP requests. A full
+service immediately returns HTTP 503 with `{"error":"Service busy; retry later"}`
+without enqueueing or invoking that message. Capacity returns when the receiver
+finishes, including when it raises an error. A caller disconnecting does not
+cancel admitted work or free its slot early.
+
+`/health`, `/capabilities`, and envelope validation bypass the mailbox. Zinc's
+connection limit is set to 64 to leave room for inspection and busy responses
+while the mailbox is full. This is not reserved capacity: enough simultaneous
+or idle connections can still exhaust the connection limit, where Zinc returns
+its own non-JSON 503 response before application routing.
+
+For an application busy response, wait before retrying and keep the same order
+or reservation ID and payload. There is no automatic retry. Busy responses from
+inventory surface as 502 through the order service, leaving its saved order
+pending; use `recover:` when inventory can accept work again. A lost response or
+client timeout does not prove an admitted operation was cancelled. Use lookup
+and same-ID recovery rather than submitting a new order ID.
+
+The other application 503 error is `Service storage unavailable; repair and restart`.
+Follow the storage-repair procedure above for that error; repeatedly retrying it
+will not restore writes. This increment bounds admitted work, not queue waiting
+time or receiver execution time. Queued messages can outlive a client's timeout;
+per-message queue deadlines remain on the roadmap.
 
 ## Source and history
 
@@ -379,6 +407,7 @@ python3 tests/cluster.py
 python3 tests/inventory.py
 python3 tests/orders.py
 python3 tests/persistence.py
+python3 tests/admission.py
 ```
 
 Tests start independent VMs on ephemeral ports and clean them up. They cover
@@ -389,7 +418,10 @@ concurrent overselling and duplicate prevention, cross-service order outcomes,
 inventory timeout/retry recovery, both journals after restart/crash, order-write
 failure before/after inventory allocation, pending-order recovery through Smalltalk,
 legacy journals, corruption handling, exclusive state ownership, and preservation of
-upstream Git history.
+upstream Git history. Admission tests fill a real Smalltalk inventory's mailbox
+behind a test-only gate, check overload without stock mutation, recover an order
+after downstream overload, and verify slot release after receiver errors and
+caller disconnection. The gate and inspection hook are not loaded by normal services.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
 checks, and completed increments.
@@ -406,4 +438,5 @@ an application limit, not a hardened transport-level memory limit.
 
 Results travel by JSON value; distributed object identity, references, callbacks,
 method migration, and arbitrary remote evaluation are outside this small demo.
-The mailbox is unbounded, and circular synchronous service calls can deadlock.
+The mailbox admits at most 32 active/queued messages per service, but queue waiting
+has no deadline yet, and circular synchronous service calls can deadlock.

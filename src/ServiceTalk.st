@@ -16,7 +16,7 @@ ProtoObject subclass: #STRemoteObject
     package: 'ServiceTalk'!
 
 Object subclass: #STService
-    instanceVariableNames: 'receiver selectors server mailbox worker'
+    instanceVariableNames: 'receiver selectors server mailbox worker admission outstanding'
     classVariableNames: ''
     package: 'ServiceTalk'!
 
@@ -96,10 +96,14 @@ receiver: anObject exports: exportedSelectors
 !
 startOn: port
     mailbox := SharedQueue new.
+    admission := Semaphore forMutualExclusion.
+    outstanding := 0.
     worker := [ [ true ] whileTrue: [ mailbox next value ] ]
         forkAt: Processor userBackgroundPriority.
     server := ZnServer on: port.
-    server bindingAddress: #[127 0 0 1]; delegate: self.
+    server bindingAddress: #[127 0 0 1];
+        maximumNumberOfConcurrentConnections: 64;
+        delegate: self.
     [ server start ] on: Error do: [ :error |
         worker terminate.
         error pass ]
@@ -150,9 +154,18 @@ dispatch: message
 enqueue: selector arguments: arguments
     | done response |
     done := Semaphore new.
-    mailbox nextPut: [
-        [ response := self invoke: selector arguments: arguments ]
-            ensure: [ done signal ] ].
+    (admission critical: [
+        outstanding >= 32
+            ifTrue: [ false ]
+            ifFalse: [
+                outstanding := outstanding + 1.
+                mailbox nextPut: [
+                    [ response := self invoke: selector arguments: arguments ]
+                        ensure: [
+                            admission critical: [ outstanding := outstanding - 1 ].
+                            done signal ] ].
+                true ] ]) ifFalse: [
+        ^ self error: 'Service busy; retry later' status: 503 ].
     done wait.
     ^ response
 !
