@@ -1,9 +1,9 @@
 # Example cluster roadmap
 
 **Current direction:** the [smalltalk-rs migration roadmap](smalltalk-rs/ROADMAP.md)
-supersedes this plan for new increments. The remaining cluster acceptance needs
-below carry forward into that migration. Work now runs at all hours through PRs;
-this document preserves the Pharo implementation's development record.
+supersedes this historical plan. Its cluster acceptance needs are now complete
+on the unmerged Rust review stack; see the acceptance report below. This document
+preserves the Pharo implementation's development record.
 
 Build one coherent, local order-and-inventory example using separate Pharo VMs
 and Smalltalk HTTP messages. Keep the counter demo as a small introduction and
@@ -37,8 +37,10 @@ run; split the milestones below into smaller changes as needed.
    Read-only `/status` now exposes configured identity, mailbox usage and bounded
    direct-dependency health on both runtimes. Optional request IDs now propagate
    through proxy calls with structured stderr records; milestone complete.
-8. **Complete runnable example.** Document and automate the acceptance scenario
-   below, including clean startup, shutdown, restart, and failure recovery.
+8. **Complete runnable example — complete on the Rust PR stack.** The
+   [acceptance scenario](smalltalk-rs/ACCEPTANCE.md) automates clean startup,
+   shutdown, concurrency, correlated workflow, restart and failure recovery.
+   The stack remains unmerged for user review; no automatic main update.
 
 ## Completion checks
 
@@ -187,3 +189,17 @@ of production readiness or unlimited future feature work.
   both demos on both backends and preserved history pass. Public API references
   and existing MIT notices are in UPSTREAM.md; no third-party dependency or
   copied implementation was added. Next: final documented acceptance checks.
+
+- **2026-12-30, final acceptance:** Added `make test-rust-acceptance` and one
+  cohesive copied-release-binary scenario outside the checkout with no usable
+  PATH or inherited configuration. A clean offline build passes the persistent
+  shop workflow, concurrency/duplicate safety, correlation, paused-peer timeout,
+  pending replay/recovery, service crash and bounded cleanup, journal lock
+  reacquisition, both shutdown signals and both embedded demos. Final verification
+  passes 129 Rust tests, nine compatibility suites, 62 shared wire cases on each
+  backend, additional mixed correlation, 21 focused/mixed cases, both demos on
+  each backend, formatting/Clippy and all original upstream refs/history. See
+  [smalltalk-rs/ACCEPTANCE.md](smalltalk-rs/ACCEPTANCE.md) for reproduction and
+  explicit limits. No application/runtime/protocol/history changes were needed.
+  The documented example is complete on the review stack; PRs remain unmerged.
+  Stop the scheduled loop now rather than adding unrelated features.

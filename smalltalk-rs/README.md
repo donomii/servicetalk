@@ -3,19 +3,21 @@
 An original Smalltalk implementation written from scratch in Rust for ServiceTalk.
 Only Rust's standard libraries are allowed: no third-party crates, interpreter
 projects, parser generators, HTTP frameworks, or JSON packages. The existing
-Smalltalk service programs remain the application; Rust will implement the
-language, object model, and runtime facilities they need.
+Smalltalk service programs remain the application; Rust provides the language,
+object model and runtime facilities they need.
 
-**Current stage: both HTTP demo clusters and compatible journals run on Rust.**
-The unchanged service, proxy, counter/facade and inventory/orders classes execute
-with an original HTTP listener/client, JSON, Smalltalk processes and mailbox
-admission. Existing serve/client scripts and configurations select Rust with
-`ST_BACKEND=rust`; the default backend remains Pharo. Native cluster/demo/serve/client commands embed the original Smalltalk scripts,
-and check-config validates startup order in Smalltalk. Native Linux x86-64
-supervision and signals now work; broader language/runtime parity and the original
-cluster acceptance gaps (queue-wait deadlines and diagnostics) remain visible. Pharo is a
-development comparison oracle, not linked to or invoked by the Rust binary.
-Its vendored history and notices remain intact.
+**Documented example acceptance complete on Linux x86-64.** The shared service,
+proxy, counter/facade and inventory/orders programs run with original HTTP/JSON,
+processes, mailbox admission/deadlines, journal recovery, inspection and request
+correlation. Native cluster/demo/serve/client commands embed the Smalltalk source
+and use no third-party crate, interpreter, launcher or runtime executable.
+Existing wrappers select Rust with `ST_BACKEND=rust`; Pharo remains their default
+reference backend and is not linked to or invoked by the native binary.
+
+The [acceptance report](ACCEPTANCE.md) contains reproduction commands, coverage
+and explicit limits. The PR stack is ready for user review and remains unmerged;
+completion describes its tested head, not an automatic main-branch migration or
+full Pharo-language parity. The vendored Pharo history and notices remain intact.
 
 ## Build and check
 
@@ -577,9 +579,8 @@ Queue-deadline tests assert expired IDs have replies without worker-start record
 The dispatcher suite adds 13 ID boundary/validation cases. Local generated IDs
 are lifetime/port scoped rather than globally unique; logs are best effort and
 reply events do not establish network delivery. There are no timestamps, rotation,
-collector, deduplication or implicit context inheritance. Correlation/diagnostics
-acceptance is now implemented; the final documented end-to-end acceptance run
-remains before overall completion.
+collector, deduplication or implicit context inheritance. Correlation/diagnostics and the documented end-to-end [example acceptance](ACCEPTANCE.md)
+are complete within the stated limits.
 
 ## Journal persistence and recovery
 
@@ -777,8 +778,8 @@ Added Rust tests check HTTP GET and per-image environment isolation across forks
 Readiness status behavior is compared with Pharo. Signal/cleanup tests also pass
 in an optimized release build; the resulting GNU_STACK is non-executable.
 
-This delivers the native launch milestone, not full language compatibility or
-all original example acceptance work. Queue-wait cancellation is now implemented
+The native launch milestone forms part of the completed example; it does not
+establish full language compatibility. Queue-wait cancellation is implemented
 in shared `STService` Smalltalk with the existing timed semaphore primitive. The
 one-second timer cancels only queued work; the atomic worker/caller transition
 prevents late execution after an explicit queue-expiry 503. Canceled entries hold
@@ -788,7 +789,7 @@ each backend cover saturation, tombstones, disconnected queued callers, receiver
 errors, completion before expiry, and same-ID order recovery. Capacity-only
 fixtures use a longer test policy to isolate admission from expiration. Service
 and direct-dependency inspection, request correlation and logs are implemented
-above; final documented acceptance from the original roadmap remains;
+above; the final documented [acceptance scenario](ACCEPTANCE.md) also passes;
 existing HTTP/JSON/journal, arena, numeric and durability limits still apply.
 
 Public ABI references: Linux [sigaction](https://man7.org/linux/man-pages/man2/sigaction.2.html),

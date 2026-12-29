@@ -13,6 +13,12 @@ than translating their business logic into Rust. Keep the reference implementati
 runnable until the replacement passes its acceptance checks. Broader language
 compatibility may follow only where required by the existing project.
 
+
+**Status, 2026-12-30:** the documented Rust-only example and its planned acceptance
+checks are complete on the review stack. See [ACCEPTANCE.md](ACCEPTANCE.md) for
+reproduction and limits. PRs remain unmerged for user review. Stop scheduled
+implementation now; further changes require a new user-directed scope.
+
 ## Reviewable stages
 
 1. **Lexical foundation:** standard-library-only crate, source spans, CLI, and
@@ -66,7 +72,7 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 | Service and dependency inspection | Shared Smalltalk implemented | Read-only GET /status identity, aggregate mailbox snapshot and bounded direct-peer liveness; three wire cases on both runtimes, saturated mailbox check, six dispatcher comparisons and copied-binary/configured-name checks |
 | Request correlation and logs | Shared Smalltalk implemented | Optional requestId validation/forwarding, explicit dynamic context handoff and JSON-line stderr records; five shared HTTP cases plus bidirectional mixed peers, queue-expiry audit, 13 dispatcher comparisons and generic binding/stdio tests |
 | Cluster configuration and lifecycle | Native Linux x86-64 supervision implemented | Smalltalk validation and readiness; native embedded serve/client/demo/cluster commands, own-child groups, all-port preflight, SIGINT/SIGTERM and bounded reverse cleanup. Nine focused lifecycle/readiness cases plus internal failure/timeout/stop tests; release signal tests pass. Pharo reference launcher retained |
-| Complete Rust-only cluster | Existing demos/configurations/journals run independently; original example acceptance remains | Copied binary runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 62 shared Rust wire cases use the native launcher. Final documented acceptance remains; documented language/arena limits remain |
+| Complete Rust-only cluster | Documented example acceptance complete on Linux x86-64 | Copied binary runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 62 shared Rust wire cases use the native launcher. Clean offline release-build acceptance now covers persistent workflow, concurrency, correlation, outage/pending recovery, service crash, bounded cleanup and both demos from a copied binary; documented language/arena limits remain |
 
 Tokenizer success is not full compatibility. Preserve failures and unsupported
 constructs in this matrix as the scope grows. Use only public external references
@@ -118,7 +124,11 @@ at `12cdf2e69a`, preserving its shared mailbox and cancellation semantics. Its
 review is [PR #15](https://github.com/donomii/servicetalk/pull/15).
 The diagnostics branch, `smalltalk-rs/016-request-diagnostics`, is stacked on PR #15
 at `9023adfe5b`, extending shared Smalltalk with generic dynamic-binding/byte-output
-support and preserving the inspection/mailbox behavior.
+support and preserving the inspection/mailbox behavior. Its review is
+[PR #16](https://github.com/donomii/servicetalk/pull/16).
+The final acceptance branch, `smalltalk-rs/017-acceptance`, is stacked on PR #16
+at `7011b1c389`. It adds the acceptance runner and completion documentation; no
+application, runtime, protocol or history change is needed.
 Later dependent increments should open stacked PRs against their immediate
 predecessor until the user merges it; independent work can target main. Check PR
 state before choosing a base. Do not rewrite branches already published.
@@ -408,6 +418,27 @@ before adding another feature.
   process-specific API, inheritable bindings, timestamps, collector or rotation
   is claimed. Next: the final documented end-to-end acceptance scenario. Keep
   automation active until those final checks pass; do not extend the feature list.
+
+- **2026-12-30, complete documented example acceptance:** added a release-build
+  Make target and one copied-binary scenario outside the checkout with unusable
+  PATH and no inherited application environment. It validates/orders startup,
+  checks identity/readiness and traced order flow, handles invalid/insufficient
+  stock, proves concurrent no-oversell/duplicate safety, pauses inventory to save
+  a pending intent, and verifies bounded stop/reaping. Restart replays state
+  without automatic retry; explicit same-ID recovery allocates once. A later
+  service SIGKILL makes supervision fail/clean peers; restart preserves results
+  and locks, SIGINT cleans processes/ports, and both embedded demos return their
+  original results with no child groups left. The Make target also passed using
+  a fresh temporary Cargo target with --offline --locked. Final checks: 129 Rust
+  tests, nine independent compatibility suites, all 62 shared wire cases on each
+  backend, extra bidirectional mixed correlation, 21 focused/mixed cases, both
+  demos on both backends, formatting/Clippy, Python syntax and all 377 original
+  refs / 38,664 commits pass. No app/runtime/protocol, dependency or history change
+  was needed. [ACCEPTANCE.md](ACCEPTANCE.md) maps evidence and reproduction to
+  explicit language/numeric/arena/transport/durability limits. The complete
+  documented example is ready on the unmerged review stack; this is not full
+  Pharo parity or a main-branch update. The planned scope is finished. Stop the
+  automation after publishing this final PR; do not add features indefinitely.
 
 Stop the automation and report completion once the complete Rust-only cluster
 runs independently and every planned compatibility/acceptance check passes.
