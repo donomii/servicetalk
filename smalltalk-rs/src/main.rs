@@ -1,7 +1,7 @@
 use std::{env, fs, process::ExitCode};
 
 const USAGE: &str =
-    "usage: smalltalk-rs {lex|parse|parse-method|parse-file|eval|run|run-json|st} FILE [FILE...]";
+    "usage: smalltalk-rs {lex|parse|parse-method|parse-file|eval|run|run-json|st|check-config} FILE [FILE...]";
 
 // The service CLI owns this handle until interpreter shutdown, including when
 // launched directly without Python. Journal contents/policy remain Smalltalk.
@@ -37,6 +37,13 @@ fn service_state_lock() -> Result<Option<fs::File>, String> {
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() == 2 && args[0] == "check-config" {
+        println!(
+            "{}",
+            smalltalk_rs::cluster_config::check_file(std::path::Path::new(&args[1]))?
+        );
+        return Ok(());
+    }
     if args.len() >= 2
         && (args[0] == "eval" || args[0] == "run" || args[0] == "run-json" || args[0] == "st")
     {

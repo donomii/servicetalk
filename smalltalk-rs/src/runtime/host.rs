@@ -55,6 +55,23 @@ impl Runtime {
                                 .join(self.string(&arguments[0])?),
                         )))
                     }),
+                    "isBlank:" => answer!(1, {
+                        let text = self.string(&arguments[0])?;
+                        Ok(Value::Boolean(text.chars().all(|c| {
+                            c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+                        })))
+                    }),
+                    "resolvePath:relativeTo:" => answer!(2, {
+                        let path = std::path::PathBuf::from(self.string(&arguments[0])?);
+                        let base = std::path::PathBuf::from(self.string(&arguments[1])?);
+                        let resolved = self
+                            .without_heap(|| crate::paths::resolve(&base.join(path)))?
+                            .map_err(|e| failure(e.to_string()))?;
+                        let text = resolved
+                            .to_str()
+                            .ok_or_else(|| failure("Non-UTF-8 paths are unsupported"))?;
+                        Ok(self.allocate(Object::String(text.into())))
+                    }),
                     "sleepMilliseconds:" => answer!(1, {
                         let millis = Self::integer(&arguments[0])?;
                         if !(0..=300_000).contains(&millis) {

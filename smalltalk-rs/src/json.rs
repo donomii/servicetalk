@@ -36,6 +36,7 @@ struct Reader<'a> {
     source: &'a str,
     offset: usize,
     nodes: usize,
+    float_exponents: bool,
 }
 
 impl Reader<'_> {
@@ -233,14 +234,15 @@ impl Reader<'_> {
             decimal_point = true;
             self.digits()?;
         }
-        if self.take(b'e') || self.take(b'E') {
+        let exponent = self.take(b'e') || self.take(b'E');
+        if exponent {
             if !self.take(b'+') {
                 self.take(b'-');
             }
             self.digits()?;
         }
         let text = &self.source[start..self.offset];
-        if !decimal_point {
+        if !decimal_point && !(exponent && self.float_exponents) {
             if let Some((mantissa, exponent)) = text.split_once(['e', 'E']) {
                 let digits = mantissa.trim_start_matches('-');
                 if digits.bytes().all(|c| c == b'0') {
@@ -297,6 +299,17 @@ impl Reader<'_> {
 }
 
 pub fn parse(source: &str) -> Result<Value, Error> {
+    parse_numbers(source, false)
+}
+
+/// Preserve the JSON integer/float token distinction used by configuration
+/// readers: exponent notation is floating-point even when mathematically integral.
+/// The default parser retains the existing STONJSON-compatible number behavior.
+pub fn parse_with_float_exponents(source: &str) -> Result<Value, Error> {
+    parse_numbers(source, true)
+}
+
+fn parse_numbers(source: &str, float_exponents: bool) -> Result<Value, Error> {
     if source.len() > MAX_BYTES {
         return Err(Error {
             offset: 0,
@@ -307,6 +320,7 @@ pub fn parse(source: &str) -> Result<Value, Error> {
         source,
         offset: 0,
         nodes: 0,
+        float_exponents,
     };
     let value = reader.value(0)?;
     reader.whitespace();
