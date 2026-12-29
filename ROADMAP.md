@@ -14,7 +14,7 @@ run; split the milestones below into smaller changes as needed.
    with useful startup errors and no orphan processes.
 3. **Inventory service — complete.** Smalltalk objects represent products, available stock,
    and reservations, with validation and concurrent-request integration tests.
-4. **Order workflow.** A separate order service calls inventory over HTTP. An
+4. **Order workflow — complete.** A separate order service calls inventory over HTTP. An
    example client submits and retrieves orders, including out-of-stock results.
 5. **Durable state and duplicate handling.** Restarted services retain accepted
    state. Repeating a request with the same identity does not reserve stock twice;
@@ -77,3 +77,13 @@ of production readiness or unlimited future feature work.
   passed. No new dependencies or external reference material were used.
   Next: an order service calling inventory over HTTP; restart durability remains
   pending in milestone 5.
+- **2026-12-29:** Added the Smalltalk order service, wired it to inventory in
+  `examples/shop.json`, and added `scripts/shop-client` plus `scripts/demo --shop`.
+  Orders record confirmed/rejected outcomes, support lookup and matching repeats,
+  and retain the same ID when reserving inventory. Six new cross-service tests
+  cover the Smalltalk client, validation, concurrent stock exhaustion, duplicate
+  orders, and a paused-inventory timeout followed by recovery without double
+  allocation. Validation: all 32 tests, both end-to-end demos, and upstream-history
+  verification passed. No new dependencies or external reference material were used.
+  Next: durable inventory state and reservation receipts before order persistence;
+  completed workflows are still limited to the lifetime of their VMs.

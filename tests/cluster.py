@@ -158,6 +158,8 @@ class ClusterTests(unittest.TestCase):
             [dict(valid[0], peer='front')],
             [valid[0], dict(valid[1], role='facade', peer='front')],
             [dict(valid[1], typo='ignored?')],
+            [dict(valid[1], role='orders')],
+            [dict(valid[1], role='inventory', peer='front'), valid[0]],
         ]
         with patch.object(cluster.subprocess, 'Popen') as launch:
             for services in invalid:

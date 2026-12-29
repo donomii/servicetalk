@@ -59,8 +59,9 @@ To use different names or ports, copy the configuration and pass its path:
 
 The JSON has one `services` array. Every entry needs a unique `name` (lowercase
 letters, digits, and hyphens, starting with a letter), a `role` (`counter`,
-`facade`, or `inventory`), and a unique integer `port` from 1024 through 65535. A façade also needs
-`peer`, naming its dependency; the launcher supplies that service's loopback URL.
+`facade`, `inventory`, or `orders`), and a unique integer `port` from 1024 through
+65535. Façade and order services also need `peer`, naming their dependency; the
+launcher supplies that service's loopback URL.
 Array order does not matter. Unknown fields, missing peers, and dependency cycles
 are rejected before any VM starts. Occupied ports fail before startup and their
 existing owners are left running. Startup waits up to 20 seconds per service for
@@ -82,14 +83,75 @@ Individual services can still be launched in separate terminals:
 Use Ctrl-C in the individual service terminals to stop them. The optional client
 argument is the façade's base URL, for example `./scripts/client http://127.0.0.1:19082`.
 
-## Inventory example
+## Order-and-inventory example
 
-The shop example starts with a Smalltalk inventory service. Its order service is
-the next roadmap step. Launch inventory with its checked-in configuration:
+Run the complete in-memory shop workflow on disposable ports:
 
 ```sh
+./scripts/demo --shop
+```
+
+A Smalltalk client calls the order service, which sends Smalltalk messages over
+HTTP to inventory in a separate VM. The client places and retrieves a confirmed
+order for two notebooks and a rejected order for 100 pens, then repeats the
+confirmed order to check that the result is unchanged. It prints both orders and
+the catalogue: eight notebooks and 25 pens remain. The demo stops both services.
+
+For a running shop, use two terminals:
+
+```sh
+# Terminal 1:
 ./scripts/cluster examples/shop.json
-# Or launch just the VM: ./scripts/serve inventory 19181
+# Terminal 2:
+./scripts/shop-client
+```
+
+The configuration starts inventory on port 19181 and orders on 19182. The client
+accepts an optional order-service URL. It uses fixed IDs `demo-order` and
+`demo-out-of-stock`, so repeating it against the same running shop consumes no
+additional stock. Run it against fresh stock for the expected confirmed result.
+
+The order service exports three messages:
+
+| Message | Result |
+| --- | --- |
+| `catalog` | Current inventory catalogue fetched over HTTP |
+| `place:quantity:withId:` | A confirmed or rejected order for one SKU and quantity |
+| `order:` | A locally recorded order, or `null` for an unknown ID |
+
+For example, the Smalltalk call
+`orders place: 'notebook' quantity: 2 withId: 'customer-order-1'` is equivalent to:
+
+```sh
+curl -H 'Content-Type: application/json' \
+  -d '{"selector":"place:quantity:withId:","arguments":["notebook",2,"customer-order-1"]}' \
+  http://127.0.0.1:19182/messages
+```
+
+With sufficient stock it returns
+`{"result":{"id":"customer-order-1","sku":"notebook","quantity":2,"status":"confirmed"}}`.
+Insufficient stock returns HTTP 200 with `status: "rejected"` and
+`reason: "outOfStock"`. Both outcomes are recorded and returned unchanged on a
+matching repeat; a conflicting reuse of an already recorded ID returns 422.
+IDs and quantities have the same limits as inventory below. Malformed local
+arguments return 422; inventory errors, including unknown SKUs, surface as 502.
+
+The order ID is also the inventory reservation ID. Use distinct IDs for direct
+inventory experiments and shop orders. Orders are recorded only after inventory
+responds. A timeout returns 502 and can leave an inventory reservation without a
+local order; a `null` lookup does not prove that stock was untouched. Retry with
+the **same ID, SKU, and quantity** to recover while the inventory VM remains
+alive. Completed order lookups and matching repeats use local state and remain
+available during an inventory outage. All state is currently in memory; restarting
+inventory loses its duplicate protection, and restarting orders loses its lookup
+records. Durable restart/recovery is the next milestone.
+
+## Inspect inventory directly
+
+Use inventory in the running shop above, or launch it alone:
+
+```sh
+./scripts/serve inventory 19181
 ```
 
 In another terminal, inspect stock and reserve two notebooks:
@@ -99,24 +161,24 @@ curl -H 'Content-Type: application/json' \
   -d '{"selector":"catalog","arguments":[]}' \
   http://127.0.0.1:19181/messages
 curl -H 'Content-Type: application/json' \
-  -d '{"selector":"reserve:quantity:withId:","arguments":["notebook",2,"order-1"]}' \
+  -d '{"selector":"reserve:quantity:withId:","arguments":["notebook",2,"direct-reservation-1"]}' \
   http://127.0.0.1:19181/messages
 curl -H 'Content-Type: application/json' \
-  -d '{"selector":"reservation:","arguments":["order-1"]}' \
+  -d '{"selector":"reservation:","arguments":["direct-reservation-1"]}' \
   http://127.0.0.1:19181/messages
 ```
 
 The last two calls return the same receipt (JSON key order may vary):
 
 ```json
-{"result":{"id":"order-1","sku":"notebook","quantity":2,"status":"reserved"}}
+{"result":{"id":"direct-reservation-1","sku":"notebook","quantity":2,"status":"reserved"}}
 ```
 
 The initial catalogue contains `notebook` (Notebook, 10 available) and `pen`
 (Pen, 25 available). `catalog` returns an array sorted by SKU, with `sku`, `name`,
-and current `available` fields. After this reservation, eight notebooks remain.
+and current `available` fields. With fresh stock, this reservation leaves eight notebooks.
 The equivalent Smalltalk call through an `STRemoteObject` is
-`inventory reserve: 'notebook' quantity: 2 withId: 'order-1'`.
+`inventory reserve: 'notebook' quantity: 2 withId: 'direct-reservation-1'`.
 
 Reservations accept one known SKU, an integer quantity from 1 to 1,000,000, and a
 case-sensitive string ID of 1–100 characters. Repeating the same ID, SKU, and
@@ -184,8 +246,8 @@ Errors use `{"error":"..."}` with these statuses:
 
 ## Source and history
 
-`src/ServiceTalk.st` contains the transport, counter, façade, and inventory objects.
-`scripts/serve.st` and `scripts/client.st` are the Smalltalk entry points. The
+`src/ServiceTalk.st` contains the transport, counter, façade, inventory, and order objects.
+`scripts/serve.st`, `scripts/client.st`, and `scripts/shop-client.st` are the Smalltalk entry points. The
 shell/Python scripts only install, launch, or test the Smalltalk processes.
 
 The full Pharo source tree is in `vendor/pharo`. Its **37,605-commit development
@@ -204,14 +266,15 @@ python3 tests/verify-history.py
 python3 tests/integration.py
 python3 tests/cluster.py
 python3 tests/inventory.py
+python3 tests/orders.py
 ```
 
 Tests start independent VMs on ephemeral ports and clean them up. They cover
 state, a Smalltalk client, service-to-service calls, concurrent messages,
 validation, exported selectors, downstream failure and recovery, configuration
 validation, launcher startup/shutdown/failure cleanup, inventory reservations,
-concurrent overselling and duplicate prevention, and preservation of upstream Git
-history.
+concurrent overselling and duplicate prevention, cross-service order outcomes,
+inventory timeout/retry recovery, and preservation of upstream Git history.
 
 See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
 checks, and completed increments.

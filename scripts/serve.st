@@ -11,8 +11,12 @@ role caseOf: {
         selectors := #(value addTwice:) ].
     [ 'inventory' ] -> [
         receiver := STInventory new.
-        selectors := #(catalog reserve:quantity:withId: reservation:) ]
-} otherwise: [ self error: 'Role must be counter, facade or inventory' ].
+        selectors := #(catalog reserve:quantity:withId: reservation:) ].
+    [ 'orders' ] -> [
+        receiver := STOrders at:
+            (environment at: 'ST_PEER' ifAbsent: [ 'http://127.0.0.1:19181' ]).
+        selectors := #(catalog place:quantity:withId: order:) ]
+} otherwise: [ self error: 'Role must be counter, facade, inventory or orders' ].
 service := STService on: receiver exports: selectors port: port.
 Stdio stdout nextPutAll: role , ' listening on http://127.0.0.1:' , port asString; lf; flush.
 [ Semaphore new wait ] ensure: [ service stop ].

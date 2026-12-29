@@ -17,6 +17,7 @@ class InventoryTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name)
         config = json.loads((ROOT / 'examples/shop.json').read_text())
+        config['services'] = [s for s in config['services'] if s['role'] == 'inventory']
         self.port = free_port()
         config['services'][0]['port'] = self.port
         config_path = self.path / 'shop.json'

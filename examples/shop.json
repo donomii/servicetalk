@@ -1,5 +1,6 @@
 {
   "services": [
-    {"name": "inventory", "role": "inventory", "port": 19181}
+    {"name": "inventory", "role": "inventory", "port": 19181},
+    {"name": "orders", "role": "orders", "port": 19182, "peer": "inventory"}
   ]
 }

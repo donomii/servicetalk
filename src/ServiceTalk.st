@@ -30,6 +30,11 @@ Object subclass: #STInventory
     classVariableNames: ''
     package: 'ServiceTalk'!
 
+Object subclass: #STOrders
+    instanceVariableNames: 'inventory orders'
+    classVariableNames: ''
+    package: 'ServiceTalk'!
+
 !STRemoteObject class methodsFor: 'instance creation'!
 at: aUrl
     ^ self new endpoint: aUrl
@@ -242,4 +247,55 @@ reserve: sku quantity: quantity withId: reservationId
     status = 'reserved' ifTrue: [ product at: 'available' put: available - quantity ].
     reservations at: reservationId put: reservation.
     ^ reservation copy
+! !
+
+!STOrders class methodsFor: 'instance creation'!
+at: inventoryUrl
+    ^ self new inventory: (STRemoteObject at: inventoryUrl)
+! !
+
+!STOrders methodsFor: 'initialization'!
+initialize
+    super initialize.
+    orders := Dictionary new
+!
+inventory: aRemoteInventory
+    inventory := aRemoteInventory
+! !
+
+!STOrders methodsFor: 'validation'!
+validateId: orderId
+    (orderId isString and: [ orderId size between: 1 and: 100 ])
+        ifFalse: [ self error: 'Order ID must be a string of 1..100 characters' ]
+! !
+
+!STOrders methodsFor: 'messages'!
+catalog
+    ^ inventory catalog
+!
+order: orderId
+    self validateId: orderId.
+    ^ (orders at: orderId ifAbsent: [ ^ nil ]) copy
+!
+place: sku quantity: quantity withId: orderId
+    | existing reservation status order |
+    self validateId: orderId.
+    (sku isString and: [ sku isNotEmpty ]) ifFalse: [ self error: 'SKU must be a nonempty string' ].
+    (quantity isInteger and: [ quantity between: 1 and: 1000000 ])
+        ifFalse: [ self error: 'Quantity must be an integer from 1 to 1000000' ].
+    existing := orders at: orderId ifAbsent: [ nil ].
+    existing ifNotNil: [
+        ((existing at: 'sku') = sku and: [ (existing at: 'quantity') = quantity ])
+            ifFalse: [ self error: 'Order ID already used for different items' ].
+        ^ existing copy ].
+    reservation := inventory reserve: sku quantity: quantity withId: orderId.
+    status := reservation at: 'status'.
+    (#('reserved' 'outOfStock') includes: status)
+        ifFalse: [ STRemoteError signal: 'Unexpected inventory outcome' ].
+    order := Dictionary newFrom: {
+        'id' -> orderId. 'sku' -> sku. 'quantity' -> quantity.
+        'status' -> (status = 'reserved' ifTrue: [ 'confirmed' ] ifFalse: [ 'rejected' ]) }.
+    status = 'outOfStock' ifTrue: [ order at: 'reason' put: 'outOfStock' ].
+    orders at: orderId put: order.
+    ^ order copy
 ! !

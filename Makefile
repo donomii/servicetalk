@@ -13,3 +13,4 @@ test:
 	python3 tests/integration.py
 	python3 tests/cluster.py
 	python3 tests/inventory.py
+	python3 tests/orders.py
