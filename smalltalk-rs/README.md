@@ -6,9 +6,10 @@ projects, parser generators, HTTP frameworks, or JSON packages. The existing
 Smalltalk service programs remain the application; Rust will implement the
 language, object model, and runtime facilities they need.
 
-**Current stage: execution, collections, typed errors, and wire JSON.** It runs the
-original `STCounter` and `STInventory` Smalltalk methods locally. HTTP services,
-remote orders, and persistence are not executable on Rust yet. The existing Pharo commands
+**Current stage: execution, collections, typed errors, JSON, and outbound HTTP.**
+It runs the original counter/inventory locally and the original remote proxy,
+facade and selected order methods against Pharo peers. Inbound HTTP services,
+the service scheduler, full order APIs, and persistence are still pending. The Pharo commands
 remain the runnable cluster implementation during migration. Pharo is a
 development comparison oracle, not linked to or invoked by the Rust binary.
 Its vendored history and notices remain intact.
@@ -174,6 +175,63 @@ external-call budget. All implementations are original and use only std, followi
 the public [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) behavior specification.
 No specification code or third-party JSON implementation was copied.
 
+## Outbound HTTP
+
+The original `STRemoteObject` methods now execute on Rust against live services.
+For a mixed-runtime counter example, start the existing Pharo server in one terminal:
+
+```sh
+./scripts/serve counter 19081
+```
+
+Then run the original Smalltalk proxy through smalltalk-rs in another terminal:
+
+```sh
+./smalltalk-rs/target/debug/smalltalk-rs run-json src/ServiceTalk.st examples/remote-counter.st
+```
+
+The example sends two `add: 3` messages and returns `before`, `after` and `value`.
+`after` is six greater than `before`. Change its URL when using another port.
+The Rust client never starts another interpreter; this example deliberately uses
+the retained Pharo server as a protocol peer. It is not a Rust-only cluster yet.
+
+Original Smalltalk compatibility methods provide the subset of `ZnClient`,
+`ZnEntity` and outbound `ZnResponse` used by the proxy: URL, timeout, JSON entity,
+POST, status/contents and close. Those names preserve the existing API; no Zinc
+code/library was imported. `STHttpTransport` delegates socket/framing work to
+the original `http::post` implementation over `std::net`. The selector/arguments
+envelope, DNU forwarding, JSON parsing, remote errors and facade/order business
+behavior remain the unchanged Smalltalk source.
+
+Each POST owns one connection, closed on success or failure. No retries or
+redirects occur; options accept only `numberOfRetries: 0` and `followRedirects:
+false`. Timeout defaults to two seconds; Smalltalk accepts integer seconds 1..300.
+One deadline covers connection establishment, writes and all response reads,
+including slow progress. Network/framing/UTF-8 errors are caught by the original
+proxy and become `STRemoteError`. Non-200 statuses remain available to its
+existing Smalltalk error handling; fault text need not match Pharo's I/O messages.
+
+The initial transport supports plain `http://` numeric IPv4/bracketed IPv6 URLs
+and `localhost` (mapped directly to IPv4 loopback), ASCII URI encoding and headers,
+HTTP/1.0 or 1.1 replies, content-length, chunked and close-delimited bodies, and
+up to five informational replies before the final response. It bounds request and
+response bodies at 4 MiB, headers/trailers at 16 KiB, chunk lines at 16 KiB and
+chunks at 100,000. Ambiguous/duplicate lengths, unsupported transfer/content
+encodings, malformed framing and truncated bodies fail explicitly. The runtime
+JSON client requires a UTF-8 body; the public `http::post` API returns body bytes.
+
+DNS hostnames, TLS, proxies/authentication, redirects/retries, compression,
+connection reuse, arbitrary Zinc APIs and the HTTP server are unsupported.
+These are development transport limits and a documented subset, not a complete
+HTTP framework. Server admission/concurrency and journal I/O remain separate
+migration stages. `STOrders pendingOrders` also still needs array `select:`;
+successful placement/lookup/repeat/recover and retained pending intent are tested
+locally on Rust with a Pharo inventory peer.
+
+Behavioral references are the public [HTTP semantics](https://www.rfc-editor.org/rfc/rfc9110.html)
+and [HTTP/1.1 framing](https://www.rfc-editor.org/rfc/rfc9112.html) specifications.
+The implementation and fixtures are original; no specification code was copied.
+
 The original execution layer compiles syntax trees to internal node/code indices
 and interprets actual Smalltalk messages. It supports declared instance fields,
 instance/class-side methods, inherited lookup, lexical `super`, `self`, dynamic
@@ -261,7 +319,8 @@ python3 tests/rust_lex.py
 python3 tests/rust_parse.py
 python3 tests/rust_exec.py
 python3 tests/rust_json.py
-# Or run Rust unit tests and all four comparison suites: make test-rust
+python3 tests/rust_http.py
+# Or run Rust unit tests and all five comparison suites: make test-rust
 ```
 
 The lexical test finds every `.st` file under `src`, `smalltalk-rs/src`, `scripts`, `examples`, and `tests/fixtures`, scans
@@ -293,7 +352,7 @@ results, including stock and receipt preservation after rejected calls. Ten
 exception tests check handler selection, state cleanup and explicit expected
 service outcomes. All three local examples run in a CLI check with an empty environment and no executable search
 path to check independence from Pharo tooling. The embedded core participates in
-the lexical/parser comparisons (16 files, 5,346 spans and 152 declarations total).
+the lexical/parser comparisons (17 files, 5,593 spans and 174 declarations total).
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
@@ -305,7 +364,15 @@ The separate wire suite compares 32 parsed documents, 13 encoded programs and
 Unicode. Comparisons use decoded JSON meaning, not key order or byte spelling;
 unit tests separately enforce stricter syntax and implementation limits. Its
 JSON inventory example also runs with an empty environment and unusable PATH.
-There are 61 Rust tests in total. Pharo remains test tooling only.
+Twelve HTTP Rust tests use local std-only TCP fixtures to check request bytes,
+framing, limits, deadlines under slow progress, explicit options, error statuses,
+UTF-8 failures and the unchanged proxy. Eight live interoperability tests exercise
+counter/facade and order/inventory workflows, original facade/order methods on
+Rust, downstream failures, duplicate IDs and unavailable peers. Five read/error
+cases also compare an independent Pharo client. Every Rust client process runs
+with an empty environment and unusable PATH. Both existing Pharo demos pass too;
+neither demo is claimed as a Rust server acceptance test.
+There are 73 Rust tests in total. Pharo remains comparison tooling/peer only.
 
 The oracle calls the existing Pharo
 [`OCScanner scanTokens:` API](https://github.com/pharo-project/pharo/blob/62d432c7705c41cf9fa0681a9a0285fc71d1f6c8/src/AST-Core/OCScanner.class.st); no scanner

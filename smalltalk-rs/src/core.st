@@ -5,6 +5,89 @@ Object subclass: #STONJSON
     classVariableNames: ''
     package: 'Smalltalk-RS-Core'!
 
+Object subclass: #STHttpTransport
+    instanceVariableNames: ''
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #ZnClient
+    instanceVariableNames: 'url timeout entity response'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #ZnEntity
+    instanceVariableNames: 'contents'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+Object subclass: #ZnResponse
+    instanceVariableNames: 'code contents'
+    classVariableNames: ''
+    package: 'Smalltalk-RS-Core'!
+
+!ZnClient methodsFor: 'configuration'!
+initialize
+    super initialize.
+    timeout := 2
+!
+url: address
+    url := address
+!
+timeout: seconds
+    timeout := seconds
+!
+numberOfRetries: count
+    count = 0 ifFalse: [ self error: 'HTTP retries are unsupported' ]
+!
+followRedirects: enabled
+    enabled == false ifFalse: [ self error: 'HTTP redirects are unsupported' ]
+!
+entity: anEntity
+    entity := anEntity
+! !
+
+!ZnClient methodsFor: 'requests'!
+post
+    response := STHttpTransport post: url body: entity contents timeout: timeout.
+    ^ response contents
+!
+contents
+    ^ response contents
+!
+response
+    ^ response
+!
+close
+    "Each native request owns and closes its connection, including on failure."
+! !
+
+!ZnEntity class methodsFor: 'creation'!
+json: text
+    ^ self new contents: text
+! !
+
+!ZnEntity methodsFor: 'accessing'!
+contents: text
+    contents := text
+!
+contents
+    ^ contents
+! !
+
+!ZnResponse class methodsFor: 'creation'!
+code: status contents: text
+    ^ self new code: status contents: text
+! !
+
+!ZnResponse methodsFor: 'accessing'!
+code: status contents: text
+    code := status.
+    contents := text
+!
+code
+    ^ code
+!
+contents
+    ^ contents
+! !
+
 Object subclass: #Exception
     instanceVariableNames: 'messageText'
     classVariableNames: ''
