@@ -121,6 +121,28 @@ class ServiceTalkIntegration(unittest.TestCase):
                 self.assertEqual(send(self.counter, selector)[0], 404)
         self.assertEqual(send(self.counter, 'value')[0], 200)
 
+    def test_capabilities_describe_callable_exports_without_changing_state(self):
+        before = self.value()
+        for port, mutator in [(self.counter, 'add:'), (self.facade, 'addTwice:')]:
+            with self.subTest(port=port):
+                status, body = request(port, '/capabilities', 'GET')
+                self.assertEqual(status, 200)
+                self.assertEqual(body, {'messages': [
+                    {'selector': 'value', 'arity': 0},
+                    {'selector': mutator, 'arity': 1},
+                ]})
+                for message in body['messages']:
+                    arguments = [0] * message['arity']
+                    self.assertEqual(send(port, message['selector'], *arguments),
+                                     (200, {'result': before}))
+        self.assertEqual(self.value(), before)
+
+    def test_capabilities_reject_write_methods(self):
+        for method in ['POST', 'PUT', 'DELETE']:
+            with self.subTest(method=method):
+                self.assertEqual(request(self.counter, '/capabilities', method),
+                                 (405, {'error': 'Use GET'}))
+
     def test_validation_and_recovery(self):
         before = self.value()
         cases = [b'{', b'[]', b'null', b'{}', b'{"selector":7,"arguments":[]}',
@@ -148,6 +170,9 @@ class ServiceTalkIntegration(unittest.TestCase):
         peer = free_port()
         facade = free_port()
         self.start('facade', facade, peer)
+        self.assertEqual(request(facade, '/capabilities', 'GET'), (200, {'messages': [
+            {'selector': 'value', 'arity': 0}, {'selector': 'addTwice:', 'arity': 1},
+        ]}))
         started = time.monotonic()
         status, body = send(facade, 'value')
         self.assertEqual(status, 502)

@@ -94,6 +94,9 @@ handleRequest: request
     request uri path = 'health' ifTrue: [
         request method = #GET ifFalse: [ ^ self error: 'Use GET' status: 405 ].
         ^ self json: (Dictionary newFrom: { 'status' -> 'ok' }) status: 200 ].
+    request uri path = 'capabilities' ifTrue: [
+        request method = #GET ifFalse: [ ^ self error: 'Use GET' status: 405 ].
+        ^ self json: self capabilities status: 200 ].
     request uri path = 'messages' ifFalse: [
         ^ self error: 'Unknown endpoint' status: 404 ].
     request method = #POST ifFalse: [ ^ self error: 'Use POST' status: 405 ].
@@ -103,6 +106,12 @@ handleRequest: request
     ^ [ self dispatch: (STONJSON fromString: request contents) ]
         on: Error
         do: [ :error | self error: 'Invalid JSON message' status: 400 ]
+!
+capabilities
+    ^ Dictionary newFrom: {
+        'messages' -> (selectors collect: [ :selector |
+            Dictionary newFrom: {
+                'selector' -> selector asString. 'arity' -> selector numArgs } ]) }
 !
 dispatch: message
     | name arguments selector |

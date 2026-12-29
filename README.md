@@ -67,6 +67,23 @@ HTTP. `send:withArguments:` is also available explicitly when a selector
 collides with a method implemented by the proxy. Only the server's exported
 selectors are callable. No Smalltalk source code is evaluated from requests.
 
+Clients can discover those exported messages with `GET /capabilities`:
+
+```sh
+curl http://127.0.0.1:19082/capabilities
+```
+
+```json
+{"messages":[{"selector":"value","arity":0},{"selector":"addTwice:","arity":1}]}
+```
+
+`arity` is the number of entries required in a message's `arguments` array.
+The counter advertises `add:` instead of `addTwice:`. This read-only endpoint
+lists only the configured exports in their declaration order; it does not invoke
+the receiver, reveal other methods, or check downstream availability. It remains
+usable when a dependency is offline. Other HTTP methods receive 405. Argument
+types and constraints are still validated by the receiver when a message is sent.
+
 Errors use `{"error":"..."}` with these statuses:
 
 | Status | Meaning |
@@ -104,6 +121,9 @@ Tests start independent VMs on ephemeral ports and clean them up. They cover
 state, a Smalltalk client, service-to-service calls, concurrent messages,
 validation, exported selectors, downstream failure and recovery, and preservation
 of upstream Git history.
+
+See [ROADMAP.md](ROADMAP.md) for the planned example cluster, its completion
+checks, and completed increments.
 
 ## PoC boundaries
 

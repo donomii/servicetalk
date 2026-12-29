@@ -1,0 +1,61 @@
+# Example cluster roadmap
+
+Build one coherent, local order-and-inventory example using separate Pharo VMs
+and Smalltalk HTTP messages. Keep the counter demo as a small introduction and
+transport regression check. Implement one small, tested increment per scheduled
+run; split the milestones below into smaller changes as needed.
+
+## Milestones
+
+1. **Message capabilities — complete.** A read-only endpoint describes each
+   service's explicitly exported selectors and argument counts.
+2. **Repeatable cluster startup.** A checked-in configuration names services,
+   their endpoints, and dependencies; one command starts and stops the example
+   with useful startup errors and no orphan processes.
+3. **Inventory service.** Smalltalk objects represent products, available stock,
+   and reservations, with validation and concurrent-request integration tests.
+4. **Order workflow.** A separate order service calls inventory over HTTP. An
+   example client submits and retrieves orders, including out-of-stock results.
+5. **Durable state and duplicate handling.** Restarted services retain accepted
+   state. Repeating a request with the same identity does not reserve stock twice;
+   partial failures have explicit recovery behavior.
+6. **Failure limits.** Bound outstanding work and time spent waiting. Demonstrate
+   dependency outages, recovery, and safe retry rules without duplicating updates.
+7. **Inspection and diagnostics.** Service identity, dependency readiness, request
+   correlation, and useful logs make a cross-service request understandable.
+8. **Complete runnable example.** Document and automate the acceptance scenario
+   below, including clean startup, shutdown, restart, and failure recovery.
+
+## Completion checks
+
+- A fresh checkout can install the pinned runtime and launch the configured
+  cluster using documented commands with no manual image editing.
+- Separate inventory and order VMs complete a visible order workflow through
+  HTTP, using Smalltalk for business logic and communication.
+- Tests cover a successful order, insufficient stock, invalid messages,
+  concurrent requests, duplicate submissions, and dependency failure/recovery.
+- Restarting the stateful services preserves accepted orders and stock changes;
+  retry/recovery tests show that inventory cannot be decremented twice for one
+  accepted request.
+- Diagnostics connect an incoming order to its outgoing inventory request.
+- Shutdown cleans up all launched processes. The original counter demo and
+  upstream-history verification continue to pass.
+- Public source links, licenses, configuration, limitations, and recovery steps
+  are documented. No private third-party references or proprietary dependencies
+  are introduced.
+
+Once these checks pass and the example is documented, report completion and
+disable the scheduled development task. This is an example cluster, not a claim
+of production readiness or unlimited future feature work.
+
+## Completed increments
+
+- **2026-12-28:** Imported Pharo with its original history and tags; added the
+  counter/façade HTTP PoC and pinned runtime setup. Nine integration tests passed.
+- **2026-12-29:** Added `GET /capabilities`, reporting exported message selectors
+  and arities without invoking the receiver. Tests check both service roles,
+  advertised calls, read-only behavior, method rejection, and availability while
+  a downstream service is offline. No new dependencies or external reference
+  material were required; existing Pharo provenance is in [UPSTREAM.md](UPSTREAM.md).
+  Validation: all 11 integration tests, the counter/façade demo, and verification
+  of all 377 upstream refs and 38,664 original commits passed.
