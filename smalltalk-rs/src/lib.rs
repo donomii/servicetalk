@@ -1,6 +1,7 @@
 //! Original smalltalk-rs syntax, execution, and service data facilities.
 //! Written for this project; uses only the Rust standard library.
 
+pub mod http;
 pub mod json;
 pub mod parser;
 pub mod runtime;

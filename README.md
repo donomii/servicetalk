@@ -10,6 +10,8 @@ persistence still use Pharo.
 Typed error handlers also execute the service's original error-status selection locally.
 Original JSON parsing/encoding supports its existing data calls; try the
 [local JSON example](smalltalk-rs/README.md#wire-json).
+Its original HTTP client now runs the unchanged Smalltalk remote proxy against
+Pharo peers; try the [mixed-runtime counter example](smalltalk-rs/README.md#outbound-http).
 The Pharo implementation and commands below remain the runnable cluster reference.
 New increments are submitted as PRs for review; see the
 [migration roadmap](smalltalk-rs/ROADMAP.md).
