@@ -214,3 +214,7 @@ of production readiness or unlimited future feature work.
   Validation: 130 offline Rust tests, copied-release standalone acceptance with
   both demos, formatting/Clippy and original-history verification pass. No Pharo
   comparison was needed because language and service execution are unchanged.
+  Follow-up: unknown two-argument commands and malformed help invocations now
+  report usage before reading source files. The CLI regression reproduced the
+  previous misleading file-not-found error and preserves real source-tool file
+  errors; offline Rust checks and standalone acceptance pass again.

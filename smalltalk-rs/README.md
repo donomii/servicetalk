@@ -43,6 +43,8 @@ The library exposes borrowed token text and source spans for the parser.
 stdout and exits successfully. Help works from a copied binary without a source
 checkout, runtime configuration or executable search path. Missing/invalid
 command invocations still report errors on stderr and exit unsuccessfully.
+Unknown commands and malformed help invocations report usage before attempting
+to read a source file; valid source-tool commands retain file I/O diagnostics.
 
 The current subset includes ASCII identifiers, keyword and binary selectors,
 assignment, decimal integers (including negative values), quoted strings and

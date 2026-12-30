@@ -134,7 +134,12 @@ fn run() -> Result<(), String> {
         println!("{output}");
         return Ok(());
     }
-    if args.len() != 2 {
+    if args.len() != 2
+        || !matches!(
+            args[0].to_str(),
+            Some("lex" | "parse" | "parse-method" | "parse-file")
+        )
+    {
         return Err(USAGE.into());
     }
     let source = fs::read_to_string(&args[1]).map_err(|e| e.to_string())?;
