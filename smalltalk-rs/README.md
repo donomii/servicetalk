@@ -224,6 +224,12 @@ response bodies at 4 MiB, headers/trailers at 16 KiB, chunk lines at 16 KiB and
 chunks at 100,000. Ambiguous/duplicate lengths, unsupported transfer/content
 encodings, malformed framing and truncated bodies fail explicitly. The runtime
 JSON client requires a UTF-8 body; the public `http::post` API returns body bytes.
+The shared request/response chunk decoder accepts spaces and tabs between a
+chunk size and an extension's semicolon, including the final zero chunk, per
+[RFC 9112 section 7.1.1](https://www.rfc-editor.org/rfc/rfc9112.html#section-7.1.1).
+It still rejects leading whitespace, spaces within the hexadecimal size and
+trailing whitespace on size lines without an extension. Extensions are ignored;
+this does not establish full extension-syntax validation or general HTTP parity.
 
 DNS hostnames, TLS, proxies/authentication, redirects/retries, compression,
 connection reuse and arbitrary Zinc APIs are unsupported.

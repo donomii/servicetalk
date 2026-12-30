@@ -45,8 +45,14 @@ fn request_methods_targets_utf8_and_empty_entities_have_explicit_values() {
 #[test]
 fn chunked_requests_extensions_and_trailers_are_decoded_once() {
     assert_eq!(parse(b"POST /messages HTTP/1.1\r\nHost: local\r\nTransfer-Encoding: chunked\r\n\r\n3;foo=bar\r\nabc\r\n2\r\nde\r\n0\r\nX-Trace: ok\r\n\r\n").unwrap().body, Some("abcde".into()));
+    assert_eq!(parse(b"POST /messages HTTP/1.1\r\nHost: local\r\nTransfer-Encoding: chunked\r\n\r\n3 \t; foo = \"a;b\"\r\nabc\r\n2\t;flag\r\nde\r\n0 \t; done=yes\r\nX-Trace: ok\r\n\r\n").unwrap().body, Some("abcde".into()));
     for body in [
         "X\r\n",
+        " 1;flag\r\na\r\n0\r\n\r\n",
+        "1 \r\na\r\n0\r\n\r\n",
+        "1\t\r\na\r\n0\r\n\r\n",
+        "1 0;flag\r\na\r\n0\r\n\r\n",
+        "0 \r\n\r\n",
         "1\r\naXX",
         "2\r\na",
         "0\r\nContent-Length: 1\r\n\r\n",

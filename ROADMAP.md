@@ -203,3 +203,18 @@ of production readiness or unlimited future feature work.
   explicit limits. No application/runtime/protocol/history changes were needed.
   The documented example is complete on the review stack; PRs remain unmerged.
   Stop the scheduled loop now rather than adding unrelated features.
+
+- **2026-12-30, resumed maintenance — chunk extension whitespace:** the shared
+  Rust HTTP decoder now accepts SP/HTAB between a chunk size and its extension
+  semicolon, including the terminating zero chunk, following
+  [RFC 9112 section 7.1.1](https://www.rfc-editor.org/rfc/rfc9112.html#section-7.1.1).
+  Request and response fixtures reproduced the previous rejection. Negative
+  cases retain rejection of leading/internal size whitespace and whitespace on
+  bare size lines. Existing limits and ignored-extension behavior remain; this
+  does not claim full extension validation or full HTTP/Pharo parity. No
+  Smalltalk application, persisted format, dependency or upstream-history change.
+  Validation: 129 offline Rust tests, 8 live HTTP interoperability cases (with
+  5 independent Pharo-client comparisons), all 62 shared wire cases on each
+  backend, native server/persistence/lifecycle suites, both Pharo demos,
+  standalone acceptance with both embedded Rust demos, formatting/Clippy and
+  original-history verification pass. Optional mixed cases were not enabled.
