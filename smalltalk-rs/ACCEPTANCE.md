@@ -1,10 +1,12 @@
 # ServiceTalk example acceptance
 
-The documented example migration is complete on the **smalltalk-rs review
-stack**, validated on Linux x86-64 with Rust/Cargo 1.101.0. The stack remains
-unmerged for user review: this report does not claim an automatic `main` update,
-full Pharo-language parity or production readiness. The scheduled implementation
-loop stops at this scope.
+The documented example migration is complete on **main**, validated on Linux
+x86-64 with Rust/Cargo 1.101.0. At the user's explicit request, PRs #2–#17 were
+merged in dependency order with merge commits, ending at
+[363c4c0eaf](https://github.com/donomii/servicetalk/commit/363c4c0eafe4804480cb06b11d8dcbb0a5619a13).
+The example's acceptance result remains the baseline for resumed small maintenance
+PRs during weekday Japan business hours. This is not full Pharo-language parity
+or production readiness.
 
 ## Reproduce the standalone scenario
 
@@ -55,7 +57,9 @@ supports Linux x86-64; other targets are explicitly unsupported for this scenari
 
 ## Final verification
 
-All checks below passed on the acceptance branch:
+All checks below passed on the acceptance branch. The merged `main` tree exactly
+matched that branch; history verification and standalone acceptance also passed
+after the merge:
 
 | Check | Result |
 | --- | --- |
@@ -108,7 +112,8 @@ can repeat after restart and logs are best effort. Supervisor SIGKILL cannot
 run cleanup. See [README.md](README.md) for detailed limits and the main
 [recovery instructions](../README.md#retain-the-shop-across-restarts).
 
-The [roadmap](ROADMAP.md#review-and-delivery) records the stacked review order.
-No PR was merged automatically, no published history was rewritten, and all
-`pharo/*` tags/provenance remain. Further features are outside this completed
-acceptance scope unless the user requests new work.
+The [roadmap](ROADMAP.md#review-and-delivery) records the original stack and its
+user-authorized ordered merge. No published history was rewritten, and all
+`pharo/*` tags/provenance remain. The user resumed small maintenance after
+acceptance; that does not authorize automatic merges or a large new project.
+Current scheduling and review rules are in [AGENTS.md](../AGENTS.md).

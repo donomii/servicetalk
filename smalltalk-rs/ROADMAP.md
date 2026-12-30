@@ -1,25 +1,29 @@
 # smalltalk-rs migration roadmap
 
-User direction, 2026-12-29: replace the Pharo runtime gradually with an original,
-self-contained Smalltalk written in Rust, using only Rust core/alloc/std. Work
-continues at all hours, including weekends, with varied 40–50 minute wakeups.
-Tasks may be any size, but exactly one task is active at a time. Finish, verify,
-and deliver it before selecting another; resume unfinished work across wakeups.
-Each task is a separate PR for later user review; never merge automatically
-or push directly to main. Preserve all existing Pharo history and provenance.
+Current direction, 2026-12-30: maintain the completed example using an original,
+self-contained Smalltalk written in Rust, with only core/alloc/std. Make one
+small, useful change at a time during Monday–Friday, 09:00–18:00 Asia/Tokyo, with
+varied 40–50 minute wakeups. Skip scheduled development outside those hours;
+resume unfinished work in the next window without overlap or catch-up runs.
+Finish, verify and deliver each change through a PR before choosing another.
+Never merge without explicit user authorization or push directly to main.
+Preserve all existing Pharo history and provenance.
 
 Implement enough of Smalltalk to run the existing programs faithfully, rather
 than translating their business logic into Rust. Keep the reference implementation
 runnable until the replacement passes its acceptance checks. Broader language
 compatibility may follow only where required by the existing project.
 
-
 **Status, 2026-12-30:** the documented Rust-only example and its planned acceptance
-checks are complete on the review stack. See [ACCEPTANCE.md](ACCEPTANCE.md) for
-reproduction and limits. PRs remain unmerged for user review. Stop scheduled
-implementation now; further changes require a new user-directed scope.
+checks are complete on `main` after the user-authorized ordered merge of PRs
+#2–#17. See [ACCEPTANCE.md](ACCEPTANCE.md) for reproduction and limits. The user
+resumed small business-hours maintenance; preserve the acceptance baseline and
+do not manufacture busywork or expand into a large new project.
 
 ## Reviewable stages
+
+These stages describe the original migration, now complete for the documented
+example; dated entries below preserve the status at each increment's delivery.
 
 1. **Lexical foundation:** standard-library-only crate, source spans, CLI, and
    differential token boundaries against the current `.st` corpus.
@@ -44,11 +48,9 @@ implementation now; further changes require a new user-directed scope.
    handling, overload, and recovery. Remove the runtime requirement for Pharo
    only after parity is demonstrated; keep its historical source and tags.
 
-Scope each task for a useful coherent outcome, with no artificial size or duration
-limit. Keep PRs reviewable and tasks sequential. Reuse existing integration tests by
-selecting a backend as soon as the Rust runtime can execute services. Keep
-unfinished original cluster acceptance requirements (bounded waiting, diagnostics,
-and end-to-end reproducibility) visible rather than silently dropping them.
+Keep maintenance changes small, coherent and sequential, with meaningful checks
+appropriate to their scope. Reuse the existing integration tests when behavior
+changes and preserve bounded waiting, diagnostics and end-to-end reproducibility.
 
 ## Compatibility matrix
 
@@ -79,6 +81,17 @@ constructs in this matrix as the scope grows. Use only public external reference
 and no third-party implementation dependencies.
 
 ## Review and delivery
+
+On 2026-12-30, the user explicitly authorized merging the open stack in order.
+PRs #2–#17 were retargeted to `main` after each predecessor landed and merged
+with merge commits, ending at
+[363c4c0eaf](https://github.com/donomii/servicetalk/commit/363c4c0eafe4804480cb06b11d8dcbb0a5619a13).
+Every original head remains an ancestor; at the merge, the source tree matched
+the tested acceptance head. That authorization does not permit merging future PRs.
+New independent maintenance branches start from current `origin/main`; stack
+only when a new change needs an unmerged predecessor.
+
+### Original delivery record
 
 First branch: `smalltalk-rs/001-lexer`, based on `origin/main` at `97508671cd`.
 Its review is [PR #1](https://github.com/donomii/servicetalk/pull/1), merged at
@@ -139,6 +152,9 @@ increment, retain its PR description, report the blocker, and resolve delivery
 before adding another feature.
 
 ## Completed increments
+
+Dated entries retain their original delivery status and next steps. Current
+maintenance and scheduling guidance above supersedes historical stop instructions.
 
 - **2026-12-29, first increment:** added the original Rust tokenizer and CLI with
   no dependency crates. Six unit tests and differential scanning of all six
@@ -440,5 +456,11 @@ before adding another feature.
   Pharo parity or a main-branch update. The planned scope is finished. Stop the
   automation after publishing this final PR; do not add features indefinitely.
 
-Stop the automation and report completion once the complete Rust-only cluster
-runs independently and every planned compatibility/acceptance check passes.
+- **2026-12-30, maintenance status refresh:** corrected the current instructions,
+  READMEs and acceptance report after the user-authorized stack merge and resumed
+  small business-hours schedule. Preserved the dated migration record and
+  acceptance evidence. Checked the merge ancestry, local documentation links and
+  whitespace; no runtime or test changes were needed.
+
+The original migration acceptance is complete. Continue only the user-authorized
+small maintenance schedule under the current business-hours and PR-review rules.
