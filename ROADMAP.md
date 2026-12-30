@@ -203,3 +203,14 @@ of production readiness or unlimited future feature work.
   explicit limits. No application/runtime/protocol/history changes were needed.
   The documented example is complete on the review stack; PRs remain unmerged.
   Stop the scheduled loop now rather than adding unrelated features.
+
+- **2026-12-30, resumed maintenance — native help:** added `smalltalk-rs --help`
+  and `-h`, listing service and source-tool commands without needing a checkout,
+  runtime configuration or PATH. Invalid invocations still fail on stderr.
+  CLI tests and the copied-release acceptance scenario cover help alongside
+  existing cluster behavior. This is a small usability change under the user's
+  resumed business-hours maintenance scope; Smalltalk behavior and history stay
+  unchanged.
+  Validation: 130 offline Rust tests, copied-release standalone acceptance with
+  both demos, formatting/Clippy and original-history verification pass. No Pharo
+  comparison was needed because language and service execution are unchanged.

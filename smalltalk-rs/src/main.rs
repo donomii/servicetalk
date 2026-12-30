@@ -1,7 +1,32 @@
 use std::{env, fs, process::ExitCode};
 
 const USAGE: &str =
-    "usage: smalltalk-rs {lex|parse|parse-method|parse-file|eval|run|run-json|st|check-config|cluster|serve|client|shop-client|demo} FILE [FILE...]";
+    "usage: smalltalk-rs COMMAND [ARGUMENTS]\nTry 'smalltalk-rs --help' for commands.";
+
+const HELP: &str = "smalltalk-rs: original, standard-library-only Smalltalk for ServiceTalk
+
+Native services (embedded Smalltalk; no source checkout needed):
+  demo [--shop]         Run the counter/facade or inventory/orders demo
+  check-config CONFIG  Validate JSON configuration without starting services
+  cluster CONFIG       Run a configured cluster; stop with Ctrl-C
+  serve                Run one service using ST_ROLE, ST_PORT and ST_PEER
+  client [URL]         Run the counter/facade client
+  shop-client [URL]    Run the inventory/orders client
+
+Smalltalk source tools:
+  lex FILE             Print tokens and UTF-8 byte spans
+  parse FILE           Print a script's syntax tree as JSON
+  parse-method FILE    Print a method's syntax tree as JSON
+  parse-file FILE      Print a file-in's syntax tree as JSON
+  eval FILE            Evaluate one script and print its value as JSON
+  run FILE...          Load file-ins and print the final value as JSON
+  run-json FILE...     Load file-ins and encode the final value as wire JSON
+  st FILE...           Execute file-ins without printing a final value
+
+  -h, --help           Print this help and exit
+
+Native cluster/demo supervision requires Linux x86-64.
+ST_URL supplies the client URL when omitted; ST_DATA_DIR enables inventory/orders journals.";
 
 // The service CLI owns this handle until interpreter shutdown, including when
 // launched directly without Python. Journal contents/policy remain Smalltalk.
@@ -37,6 +62,10 @@ fn service_state_lock() -> Result<Option<fs::File>, String> {
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        println!("{HELP}");
+        return Ok(());
+    }
     if !args.is_empty()
         && args[0] == "demo"
         && (args.len() == 1 || (args.len() == 2 && args[1] == "--shop"))

@@ -28,6 +28,7 @@ installation, the Rust build and tests run offline and download no dependencies:
 ```sh
 cargo test --offline --locked --manifest-path smalltalk-rs/Cargo.toml
 cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
+./smalltalk-rs/target/debug/smalltalk-rs --help
 ./smalltalk-rs/target/debug/smalltalk-rs lex src/ServiceTalk.st
 ./smalltalk-rs/target/debug/smalltalk-rs parse-file src/ServiceTalk.st
 ./smalltalk-rs/target/debug/smalltalk-rs parse scripts/client.st
@@ -37,6 +38,11 @@ cargo build --offline --locked --manifest-path smalltalk-rs/Cargo.toml
 exclusive byte end, and token kind. Comments and whitespace are skipped. Invalid
 input produces a located error and a nonzero exit without a partial token stream.
 The library exposes borrowed token text and source spans for the parser.
+
+`--help` (or `-h`) lists native service and Smalltalk source-tool commands on
+stdout and exits successfully. Help works from a copied binary without a source
+checkout, runtime configuration or executable search path. Missing/invalid
+command invocations still report errors on stderr and exit unsuccessfully.
 
 The current subset includes ASCII identifiers, keyword and binary selectors,
 assignment, decimal integers (including negative values), quoted strings and
@@ -873,7 +879,7 @@ it replaces only the mailbox handoff and opens no listener.
 Nineteen process tests and twenty-six differential process/mailbox scenarios are
 described above. Ten HTTP server tests, eight file/core tests, six configuration/path tests,
 four native supervision tests and added GET/environment coverage bring the total
-to 129 Rust tests. The separate Rust server target runs 62 shared wire tests plus optional mixed correlation.
+to 129 runtime tests, plus a CLI help/usage test. The separate Rust server target runs 62 shared wire tests plus optional mixed correlation.
 `tests/rust_files.py` compares six file/collection results, four failures and
 final file bytes with independent Pharo; mixed persistence tests replay each
 backend's journals and check mutual exclusion in both directions.
