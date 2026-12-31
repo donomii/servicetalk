@@ -203,3 +203,16 @@ of production readiness or unlimited future feature work.
   explicit limits. No application/runtime/protocol/history changes were needed.
   The documented example is complete on the review stack; PRs remain unmerged.
   Stop the scheduled loop now rather than adding unrelated features.
+
+- **2026-12-31, resumed maintenance — integer remainder boundary:** corrected
+  signed 64-bit minimum modulo -1 to return zero without evaluating the
+  overflowing unused quotient. Division overflow and zero-divisor errors stay
+  unchanged. The Rust regression reproduced the previous false overflow; four
+  additional independent Pharo execution comparisons cover boundary remainders.
+  This does not add arbitrary-precision arithmetic or claim full numeric parity.
+  No application Smalltalk, wire/journal format, dependency or upstream-history
+  change was needed.
+  Validation: 129 offline Rust tests, 141 results / 29 failures compared with
+  Pharo, all 62 reference wire cases, both reference demos, standalone Rust
+  acceptance including both embedded demos, formatting/Clippy and original
+  upstream-history verification pass. Optional mixed diagnostics stayed skipped.

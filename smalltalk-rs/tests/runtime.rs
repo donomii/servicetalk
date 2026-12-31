@@ -215,8 +215,16 @@ fn unicode_strings_one_based_arrays_and_checked_arithmetic() {
     integer(&mut runtime, "7 // -3", -3);
     integer(&mut runtime, "-7 \\\\ 3", 2);
     integer(&mut runtime, "7 \\\\ -3", -2);
+    integer(&mut runtime, "-9223372036854775808 \\\\ -1", 0);
+    integer(
+        &mut runtime,
+        "1 \\\\ -9223372036854775808",
+        -9223372036854775807,
+    );
     for source in [
         "1 // 0",
+        "1 \\\\ 0",
+        "-9223372036854775808 // -1",
         "9223372036854775807 + 1",
         "99999999999999999999999999",
         "#(1) at: 0",
