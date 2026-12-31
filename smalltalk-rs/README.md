@@ -17,7 +17,7 @@ reference backend and is not linked to or invoked by the native binary.
 The [acceptance report](ACCEPTANCE.md) contains reproduction commands, coverage
 and explicit limits. The user authorized merging the migration stack into `main`
 in dependency order, preserving the original commits. Small maintenance changes
-continue through reviewable PRs during weekday Japan business hours; see
+continue through reviewable PRs every day, 09:00–17:00 Asia/Tokyo; see
 [AGENTS.md](../AGENTS.md) for the current workflow. Completion is example
 compatibility, not full Pharo-language parity. Pharo history and notices remain intact.
 

@@ -3,7 +3,7 @@
 **Current direction:** the [smalltalk-rs migration roadmap](smalltalk-rs/ROADMAP.md)
 supersedes this historical plan. Its cluster acceptance needs are now complete
 on `main` after the user-authorized stack merge; see the acceptance report below.
-Small maintenance now runs during weekday Japan business hours through PRs. This
+Small maintenance now runs every day, 09:00–17:00 Asia/Tokyo, through PRs. This
 document preserves the Pharo implementation's dated development record.
 
 Build one coherent, local order-and-inventory example using separate Pharo VMs

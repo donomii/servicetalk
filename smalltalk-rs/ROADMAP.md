@@ -1,8 +1,8 @@
 # smalltalk-rs migration roadmap
 
-Current direction, 2026-12-30: maintain the completed example using an original,
+Current direction, 2026-12-31: maintain the completed example using an original,
 self-contained Smalltalk written in Rust, with only core/alloc/std. Make one
-small, useful change at a time during Monday–Friday, 09:00–18:00 Asia/Tokyo, with
+small, useful change at a time every day, 09:00–17:00 Asia/Tokyo, with
 varied 40–50 minute wakeups. Skip scheduled development outside those hours;
 resume unfinished work in the next window without overlap or catch-up runs.
 Finish, verify and deliver each change through a PR before choosing another.
@@ -461,6 +461,12 @@ maintenance and scheduling guidance above supersedes historical stop instruction
   small business-hours schedule. Preserved the dated migration record and
   acceptance evidence. Checked the merge ancestry, local documentation links and
   whitespace; no runtime or test changes were needed.
+
+- **2026-12-31, daily work-hours clarification:** updated current instructions,
+  READMEs and acceptance guidance to match the user's every-day 09:00–17:00
+  Asia/Tokyo window, including weekends. Preserved small changes, varied 40–50
+  minute gaps and PR-only review. Verified schedule wording, relative links,
+  whitespace and preserved upstream history; no runtime tests were needed.
 
 The original migration acceptance is complete. Continue only the user-authorized
 small maintenance schedule under the current business-hours and PR-review rules.

@@ -8,8 +8,8 @@
 - Keep the existing Pharo implementation as a compatibility oracle during the
   migration. Preserve its complete unsquashed ancestry, original commit IDs,
   provenance, and every `pharo/*` history tag. Do not rewrite published history.
-- Make one small, useful change at a time during Monday–Friday business hours,
-  09:00–18:00 Asia/Tokyo, with varied 40–50 minute scheduled gaps. Check Japan
+- Make one small, useful change at a time every day, including weekends,
+  09:00–17:00 Asia/Tokyo, with varied 40–50 minute scheduled gaps. Check Japan
   local time before scheduled development; skip wakes outside that window. Avoid
   starting work that cannot safely finish before closing; resume next window.
   Finish, test, document, and deliver it through a PR before starting another.
@@ -35,8 +35,10 @@
 - Prefer Sol, not Astra, when model selection is available. Prompt text alone
   does not select the running model.
 
-The user's resumed small-change/business-hours instruction supersedes the earlier
-all-hours, unrestricted-size schedule and stop-at-acceptance instruction. Keep
+The user's 2026-12-31 clarification defines work hours as every day, 09:00–17:00,
+superseding the previous weekday 09:00–18:00 window. The resumed small-change
+instruction also supersedes the earlier all-hours, unrestricted-size schedule
+and stop-at-acceptance instruction. Keep
 the completed example as the baseline; do not manufacture busywork or expand into
 a large new project. The old Pharo roadmap remains historical context; the
 smalltalk-rs roadmap records the current status and maintenance work.

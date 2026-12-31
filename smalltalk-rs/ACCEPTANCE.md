@@ -5,7 +5,7 @@ x86-64 with Rust/Cargo 1.101.0. At the user's explicit request, PRs #2–#17 wer
 merged in dependency order with merge commits, ending at
 [363c4c0eaf](https://github.com/donomii/servicetalk/commit/363c4c0eafe4804480cb06b11d8dcbb0a5619a13).
 The example's acceptance result remains the baseline for resumed small maintenance
-PRs during weekday Japan business hours. This is not full Pharo-language parity
+PRs every day, 09:00–17:00 Asia/Tokyo. This is not full Pharo-language parity
 or production readiness.
 
 ## Reproduce the standalone scenario
