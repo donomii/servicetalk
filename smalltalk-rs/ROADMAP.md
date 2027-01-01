@@ -6,7 +6,8 @@ small, useful change at a time every day, 09:00–17:00 Asia/Tokyo, with
 varied 40–50 minute wakeups. Skip scheduled development outside those hours;
 resume unfinished work in the next window without overlap or catch-up runs.
 Finish, verify and deliver each change through a PR before choosing another.
-Never merge without explicit user authorization or push directly to main.
+Pair every newly opened PR with exactly one verified merge under the user's
+standing authorization below. Never push directly to main or rewrite history.
 Preserve all existing Pharo history and provenance.
 
 Implement enough of Smalltalk to run the existing programs faithfully, rather
@@ -87,9 +88,23 @@ PRs #2–#17 were retargeted to `main` after each predecessor landed and merged
 with merge commits, ending at
 [363c4c0eaf](https://github.com/donomii/servicetalk/commit/363c4c0eafe4804480cb06b11d8dcbb0a5619a13).
 Every original head remains an ancestor; at the merge, the source tree matched
-the tested acceptance head. That authorization does not permit merging future PRs.
+the tested acceptance head. The original authorization covered that stack only.
 New independent maintenance branches start from current `origin/main`; stack
 only when a new change needs an unmerged predecessor.
+
+### Current delivery policy
+
+The user's later 2026-12-31 instruction, “Every time you open a pr, merge one as
+well”, authorizes exactly one verified merge for each newly opened PR, starting
+with the next new PR. Choose the oldest dependency-ready existing PR first;
+if none is eligible, the new PR may itself merge after verification. Updating
+an existing PR creates no extra obligation, and the rule does not retroactively
+authorize clearing the backlog. Review the diff/feedback and pinned head, safely
+integrate current main, and run relevant checks/required CI before a normal merge
+commit. Preserve original commits, branches and Pharo tags. Record both PR links
+and the merge commit in the delivery report; inspect that record/GitHub state on
+retries to avoid duplicate merges. Resolve a blocked pairing before opening
+another PR. This supersedes earlier no-merge/review-only guidance.
 
 ### Original delivery record
 
@@ -467,6 +482,13 @@ maintenance and scheduling guidance above supersedes historical stop instruction
   Asia/Tokyo window, including weekends. Preserved small changes, varied 40–50
   minute gaps and PR-only review. Verified schedule wording, relative links,
   whitespace and preserved upstream history; no runtime tests were needed.
+
+- **2027-01-01, paired PR delivery:** documented the user's standing one-open,
+  one-verified-merge authorization and its prerequisite order, validation,
+  history preservation, blocker handling and retry accounting. Reconciled
+  current instructions and acceptance guidance while retaining dated records.
+  Checked documentation links, whitespace and original upstream history; no
+  runtime or test changes were needed.
 
 The original migration acceptance is complete. Continue only the user-authorized
 small maintenance schedule under the current business-hours and PR-review rules.

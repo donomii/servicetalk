@@ -15,7 +15,8 @@ example and remaining language/runtime limits. The user-authorized migration
 stack merge is on `main`; see the [roadmap](smalltalk-rs/ROADMAP.md) for its record.
 Small maintenance changes continue through PRs every day, including weekends,
 09:00–17:00 Asia/Tokyo, at varied 40–50 minute intervals. The completed
-example remains the baseline, with no automatic merging of future PRs.
+example remains the baseline. Each new PR is paired with one verified PR merge,
+oldest dependency-ready first, under the user's standing authorization.
 
 Run both demos or a configured cluster using only the Rust binary on Linux x86-64
 (after installing a Rust toolchain; no Pharo, Python, Bash or external runtime):
