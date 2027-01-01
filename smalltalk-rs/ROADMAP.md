@@ -66,7 +66,7 @@ changes and preserve bounded waiting, diagnostics and end-to-end reproducibility
 | Exception handling and cleanup | Abortive subset | Dynamic `on:do:`, explicit signals, message text, `pass`, nonlocal return and ensure ordering; original service status branches; 10 tests plus Pharo comparisons. Resumption/retry and specific native fault types pending |
 | Runtime lifetime and numeric parity | Partial | Arena retains allocations; GC and arbitrary-precision integers pending |
 | Wire JSON | Service data subset implemented | Original parser/encoder and STONJSON compatibility calls; 11 Rust tests, including exact 4 MiB wire-byte boundaries for ASCII, escapes and UTF-8; 32 documents / 13 programs / 11 failures compared with Pharo; i64/finite binary64 and documented limits |
-| Outbound HTTP and mixed peers | Initial client subset | Unchanged proxy, facade and selected order methods execute on Rust with Pharo peers; 12 HTTP Rust tests, 8 live tests and 5 independent Pharo-client comparisons |
+| Outbound HTTP and mixed peers | Initial client subset | Unchanged proxy, facade and selected order methods execute on Rust with Pharo peers; 14 HTTP Rust tests including HTTP/1.0 Transfer-Encoding rejection for GET/POST, 8 live tests and 5 independent Pharo-client comparisons |
 | Request routing and response serialization | In-process subset covered | Unchanged routing/export/arity/invocation/JSON methods; 8 Rust tests and 97 explicit expected outcomes compared with independent Pharo objects. Test subclass replaces only mailbox handoff |
 | HTTP server and service lifecycle | In-memory services implemented | Original service start/stop and Smalltalk ZnServer subset over bounded std sockets; 10 Rust server tests, pure Rust demos, focused live tests and mixed peers. General HTTP/URL APIs remain limited |
 | Persistent journals and recovery | Existing format and recovery implemented | Original STJournal executes with std file/stream primitives and CLI-owned exclusive lock; all 15 persistence cases pass on Rust, plus direct binary startup, crash/reacquisition and bidirectional Pharo/Rust replay/locks |
@@ -79,6 +79,21 @@ changes and preserve bounded waiting, diagnostics and end-to-end reproducibility
 Tokenizer success is not full compatibility. Preserve failures and unsupported
 constructs in this matrix as the scope grows. Use only public external references
 and no third-party implementation dependencies.
+
+## Maintenance increments
+
+- **2026-12-30, HTTP/1.0 response framing:** reject Transfer-Encoding on
+  HTTP/1.0 client responses, matching the existing inbound constraint and
+  [RFC 9112 section 6.1](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.1).
+  A regression first reproduced the invalid acceptance. GET/POST fixtures cover
+  final, bodyless and informational rejection and preserve valid HTTP/1.0 fixed
+  and close-delimited responses plus HTTP/1.1 chunked responses. This strict
+  malformed-input policy does not imply full Pharo parity. No dependencies,
+  Smalltalk behavior, journal format or upstream history changed.
+  Validation: 130 offline Rust tests, 8 live HTTP cases with 5 independent
+  Pharo-client comparisons, all 62 reference wire cases, both Pharo demos,
+  standalone Rust acceptance (including both embedded demos), formatting,
+  Clippy and original-history verification pass.
 
 ## Review and delivery
 
