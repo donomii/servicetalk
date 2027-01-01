@@ -15,9 +15,11 @@ Existing wrappers select Rust with `ST_BACKEND=rust`; Pharo remains their defaul
 reference backend and is not linked to or invoked by the native binary.
 
 The [acceptance report](ACCEPTANCE.md) contains reproduction commands, coverage
-and explicit limits. The PR stack is ready for user review and remains unmerged;
-completion describes its tested head, not an automatic main-branch migration or
-full Pharo-language parity. The vendored Pharo history and notices remain intact.
+and explicit limits. The user authorized merging the migration stack into `main`
+in dependency order, preserving the original commits. Small maintenance changes
+continue through reviewable PRs every day, 09:00–17:00 Asia/Tokyo; see
+[AGENTS.md](../AGENTS.md) for the current workflow. Completion is example
+compatibility, not full Pharo-language parity. Pharo history and notices remain intact.
 
 ## Build and check
 
@@ -226,12 +228,17 @@ existing Smalltalk error handling; fault text need not match Pharo's I/O message
 
 The initial transport supports plain `http://` numeric IPv4/bracketed IPv6 URLs
 and `localhost` (mapped directly to IPv4 loopback), ASCII URI encoding and headers,
-HTTP/1.0 or 1.1 replies, content-length, chunked and close-delimited bodies, and
+HTTP/1.0 or 1.1 replies, content-length, HTTP/1.1 chunked and close-delimited bodies, and
 up to five informational replies before the final response. It bounds request and
 response bodies at 4 MiB, headers/trailers at 16 KiB, chunk lines at 16 KiB and
 chunks at 100,000. Ambiguous/duplicate lengths, unsupported transfer/content
 encodings, malformed framing and truncated bodies fail explicitly. The runtime
 JSON client requires a UTF-8 body; the public `http::post` API returns body bytes.
+HTTP/1.0 responses containing Transfer-Encoding are rejected, including bodyless
+and informational responses, as required by
+[RFC 9112 section 6.1](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.1).
+This malformed-input check is an explicit transport constraint, not a claim of
+matching Pharo's handling of invalid messages.
 
 DNS hostnames, TLS, proxies/authentication, redirects/retries, compression,
 connection reuse and arbitrary Zinc APIs are unsupported.
@@ -865,7 +872,7 @@ The separate wire suite compares 32 parsed documents, 13 encoded programs and
 Unicode. Comparisons use decoded JSON meaning, not key order or byte spelling;
 unit tests separately enforce stricter syntax and implementation limits. Its
 JSON inventory example also runs with an empty environment and unusable PATH.
-Twelve HTTP Rust tests use local std-only TCP fixtures to check request bytes,
+Fourteen HTTP Rust tests use local std-only TCP fixtures to check request bytes,
 framing, limits, deadlines under slow progress, explicit options, error statuses,
 UTF-8 failures and the unchanged proxy. Eight live interoperability tests exercise
 counter/facade and order/inventory workflows, original facade/order methods on
@@ -881,7 +888,7 @@ it replaces only the mailbox handoff and opens no listener.
 Nineteen process tests and twenty-six differential process/mailbox scenarios are
 described above. Ten HTTP server tests, eight file/core tests, six configuration/path tests,
 four native supervision tests and added GET/environment coverage bring the total
-to 129 runtime tests, plus a CLI help/usage test. The separate Rust server target runs 62 shared wire tests plus optional mixed correlation.
+to 130 runtime tests, plus a CLI help/usage test (131 total). The separate Rust server target runs 62 shared wire tests plus optional mixed correlation.
 `tests/rust_files.py` compares six file/collection results, four failures and
 final file bytes with independent Pharo; mixed persistence tests replay each
 backend's journals and check mutual exclusion in both directions.
