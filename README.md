@@ -11,10 +11,11 @@ by the Rust runtime. Pharo remains the compatibility oracle and default backend
 for the older wrappers; its original history and notices are preserved.
 
 The [acceptance report](smalltalk-rs/ACCEPTANCE.md) records the complete runnable
-example and remaining language/runtime limits. Completion refers to the tested
-migration PR stack, which remains unmerged for user review; `origin/main` has not
-been advanced automatically. See the [roadmap](smalltalk-rs/ROADMAP.md) for the
-review order. The scheduled implementation work stops at this acceptance scope.
+example and remaining language/runtime limits. The user-authorized migration
+stack merge is on `main`; see the [roadmap](smalltalk-rs/ROADMAP.md) for its record.
+Small maintenance changes continue through PRs every day, including weekends,
+09:00–17:00 Asia/Tokyo, at varied 40–50 minute intervals. The completed
+example remains the baseline, with no automatic merging of future PRs.
 
 Run both demos or a configured cluster using only the Rust binary on Linux x86-64
 (after installing a Rust toolchain; no Pharo, Python, Bash or external runtime):
