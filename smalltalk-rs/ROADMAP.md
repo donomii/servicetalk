@@ -61,7 +61,7 @@ changes and preserve bounded waiting, diagnostics and end-to-end reproducibility
 | Expressions, blocks, literals, precedence | Covered for current corpus | Fourteen parser tests and 63 differential valid/invalid cases |
 | File-in chunks and method syntax | Covered for current corpus | Canonical trees for all twenty-two files / 295 declarations match Pharo |
 | Message semantics and object model | Execution foundation implemented | Unchanged counter methods, user classes, inheritance/super, DNU, closures and returns; 14 runtime tests |
-| Execution comparison | Covered for documented subset | 137 results / 29 failures compared with Pharo; native fault classes/messages not yet equivalent |
+| Execution comparison | Covered for documented subset | 139 results / 29 failures compared with Pharo (including empty-symbol arity); native fault classes/messages not yet equivalent |
 | Required Pharo core APIs | Partial | Original Smalltalk collections, search/filter, Exception/Error and request/response objects support local inventory, pending-order listing and original request dispatch; broad core APIs/hierarchy remain pending |
 | Exception handling and cleanup | Abortive subset | Dynamic `on:do:`, explicit signals, message text, `pass`, nonlocal return and ensure ordering; original service status branches; 10 tests plus Pharo comparisons. Resumption/retry and specific native fault types pending |
 | Runtime lifetime and numeric parity | Partial | Arena retains allocations; GC and arbitrary-precision integers pending |
@@ -94,6 +94,17 @@ and no third-party implementation dependencies.
   Pharo-client comparisons, all 62 reference wire cases, both Pharo demos,
   standalone Rust acceptance (including both embedded demos), formatting,
   Clippy and original-history verification pass.
+
+- **2027-01-01, empty selector arity:** fixed `#'' numArgs` and empty strings
+  converted to symbols to report -1, matching the independent Pharo oracle,
+  instead of accidentally treating an empty sequence as a binary selector.
+  Expanded Rust dispatch coverage retains unary, binary and keyword counts;
+  two added oracle cases bring execution comparisons to 139 results / 29 failures.
+  This does not add general malformed-selector validation or full Pharo parity.
+  Offline Rust tests, reference wire regressions, both reference demos,
+  standalone native acceptance with both demos, formatting/Clippy and preserved
+  upstream-history checks pass. No application, protocol, journal or dependency
+  changed.
 
 ## Review and delivery
 
