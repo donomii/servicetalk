@@ -107,6 +107,11 @@ class RustAcceptanceTests(unittest.TestCase):
         print('acceptance: ' + description, flush=True)
 
     def test_complete_standalone_persistent_cluster(self):
+        help_text = self.run_binary('--help')
+        self.assertIn('cluster CONFIG', help_text.stdout)
+        self.assertIn('demo [--shop]', help_text.stdout)
+        self.assertEqual(help_text.stderr, '')
+        self.assertEqual(self.run_binary('-h').stdout, help_text.stdout)
         plan = json.loads(self.run_binary('check-config', str(self.config)).stdout)
         self.assertEqual([s['name'] for s in plan], ['inventory', 'orders'])
         self.assertEqual(plan[0]['data_dir'], str(self.path / 'state/inventory'))
