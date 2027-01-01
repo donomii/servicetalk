@@ -15,9 +15,11 @@ Existing wrappers select Rust with `ST_BACKEND=rust`; Pharo remains their defaul
 reference backend and is not linked to or invoked by the native binary.
 
 The [acceptance report](ACCEPTANCE.md) contains reproduction commands, coverage
-and explicit limits. The PR stack is ready for user review and remains unmerged;
-completion describes its tested head, not an automatic main-branch migration or
-full Pharo-language parity. The vendored Pharo history and notices remain intact.
+and explicit limits. The user authorized merging the migration stack into `main`
+in dependency order, preserving the original commits. Small maintenance changes
+continue through reviewable PRs every day, 09:00–17:00 Asia/Tokyo; see
+[AGENTS.md](../AGENTS.md) for the current workflow. Completion is example
+compatibility, not full Pharo-language parity. Pharo history and notices remain intact.
 
 ## Build and check
 
