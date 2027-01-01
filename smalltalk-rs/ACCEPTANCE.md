@@ -115,5 +115,6 @@ run cleanup. See [README.md](README.md) for detailed limits and the main
 The [roadmap](ROADMAP.md#review-and-delivery) records the original stack and its
 user-authorized ordered merge. No published history was rewritten, and all
 `pharo/*` tags/provenance remain. The user resumed small maintenance after
-acceptance; that does not authorize automatic merges or a large new project.
+acceptance and later authorized one verified PR merge per newly opened PR.
+That does not authorize a large new project or rewriting published history.
 Current scheduling and review rules are in [AGENTS.md](../AGENTS.md).
