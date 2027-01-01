@@ -145,6 +145,15 @@ fn cascades_evaluate_receiver_once_and_send_in_order() {
 #[test]
 fn dynamic_dispatch_perform_and_does_not_understand_preserve_arguments() {
     let mut runtime = runtime();
+    for (source, expected) in [
+        ("#'' numArgs", -1),
+        ("'' asSymbol numArgs", -1),
+        ("#value numArgs", 0),
+        ("#+ numArgs", 1),
+        ("#at:put: numArgs", 2),
+    ] {
+        integer(&mut runtime, source, expected);
+    }
     integer(
         &mut runtime,
         "STCounter new perform: #add: withArguments: #(4)",

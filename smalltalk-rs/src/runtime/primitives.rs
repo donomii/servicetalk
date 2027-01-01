@@ -656,6 +656,9 @@ impl Runtime {
             if selector == "numArgs" {
                 answer!({
                     arity(arguments, 0)?;
+                    if symbol.is_empty() {
+                        return Ok(Value::Integer(-1));
+                    }
                     let keywords = symbol.matches(':').count();
                     let count = if keywords != 0 {
                         keywords

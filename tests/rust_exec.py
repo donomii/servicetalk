@@ -43,6 +43,7 @@ def main():
         '| n | n := 0. [ n := 2. n ] ensure: [ n := n + 1 ]. n',
         "'日本語' size", "'日本語' at: 2", "'a' , 'b'", "#'it''s' asString", "'abc' asSymbol",
         "'foo' = #foo", "'abc' copy = 'abc'", "'a' == 'a'", '#foo == #foo', '#at:put: numArgs', '#+ numArgs',
+        "#'' numArgs", "'' asSymbol numArgs",
         '#(1 2) = {1. 2}', '#(1 2) == {1. 2}', '#[0 255]',
         '| a b | a := #(1 2). b := a copy. b at: 1 put: 9. {a. b}',
         '| a | a := Array new: 2. a at: 2 put: 4. a',

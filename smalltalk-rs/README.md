@@ -836,8 +836,12 @@ class-side/category metadata. Fourteen parser unit tests also check explicit
 expected trees, malformed input, byte offsets, and excessive nesting. These are
 syntax checks; they do not establish execution compatibility.
 
+Symbol arity reports -1 for an empty symbol and preserves unary/binary/keyword
+counts. General validation of other malformed selector symbols remains outside
+the supported subset.
+
 The execution suite loads the shared service definitions and original test
-objects in independent Rust and Pharo runtimes. It compares 137 results and 29
+objects in independent Rust and Pharo runtimes. It compares 139 results and 29
 failures, covering local counter and inventory state/validation, dictionary copies,
 equal-key lookup, nil values, custom equality, sorting, reservation deduplication,
 out-of-stock retries, defensive copies, inheritance, class-side lookup,
