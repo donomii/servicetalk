@@ -258,7 +258,12 @@ impl Connection {
             if !line.bytes().all(|b| b == b'\t' || (32..=126).contains(&b)) {
                 return Err(error("Invalid HTTP chunk line"));
             }
-            let size = line.split(';').next().unwrap();
+            // RFC 9112 section 7.1.1 permits SP/HTAB before an extension's
+            // semicolon, but not before a bare chunk size or its CRLF.
+            let size = match line.split_once(';') {
+                Some((size, _)) => size.trim_end_matches([' ', '\t']),
+                None => line.as_str(),
+            };
             if size.is_empty() || !size.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(error("Invalid HTTP chunk size"));
             }

@@ -157,6 +157,8 @@ fn chunked_responses_extensions_trailers_and_informational_headers() {
     let result = call(b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: CHUNKED\r\n\r\n2;extension=yes\r\nab\r\n1\r\nc\r\n0\r\nX-Test: done\r\n\r\n").unwrap();
     assert_eq!(result.status, 200);
     assert_eq!(result.body, b"abc");
+    let result = call(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2 \t; extension = \"a;b\"\r\nab\r\n1\t;flag\r\nc\r\n0 \t; done=yes\r\nX-Test: done\r\n\r\n").unwrap();
+    assert_eq!(result.body, b"abc");
 }
 
 #[test]
@@ -215,6 +217,16 @@ fn malformed_or_ambiguous_framing_is_rejected() {
 
 #[test]
 fn incomplete_or_invalid_chunked_and_fixed_bodies_fail() {
+    for body in [
+        " 1;flag\r\na\r\n0\r\n\r\n",
+        "1 \r\na\r\n0\r\n\r\n",
+        "1\t\r\na\r\n0\r\n\r\n",
+        "1 0;flag\r\na\r\n0\r\n\r\n",
+        "0 \r\n\r\n",
+    ] {
+        let raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{body}");
+        assert!(call(raw.as_bytes()).is_err(), "{body:?}");
+    }
     for raw in [
         "HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\na",
         "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\na",

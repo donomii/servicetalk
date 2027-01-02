@@ -240,6 +240,13 @@ and informational responses, as required by
 This malformed-input check is an explicit transport constraint, not a claim of
 matching Pharo's handling of invalid messages.
 
+The shared request/response chunk decoder accepts spaces and tabs between a
+chunk size and an extension's semicolon, including the final zero chunk, per
+[RFC 9112 section 7.1.1](https://www.rfc-editor.org/rfc/rfc9112.html#section-7.1.1).
+It still rejects leading whitespace, spaces within the hexadecimal size and
+trailing whitespace on size lines without an extension. Extensions are ignored;
+this does not establish full extension-syntax validation or general HTTP parity.
+
 DNS hostnames, TLS, proxies/authentication, redirects/retries, compression,
 connection reuse and arbitrary Zinc APIs are unsupported.
 These are development transport limits and a documented subset, not a complete

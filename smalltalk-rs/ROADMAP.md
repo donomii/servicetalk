@@ -68,7 +68,7 @@ changes and preserve bounded waiting, diagnostics and end-to-end reproducibility
 | Wire JSON | Service data subset implemented | Original parser/encoder and STONJSON compatibility calls; 10 Rust tests, 32 documents / 13 programs / 11 failures compared with Pharo; i64/finite binary64 and documented limits |
 | Outbound HTTP and mixed peers | Initial client subset | Unchanged proxy, facade and selected order methods execute on Rust with Pharo peers; 14 HTTP Rust tests including HTTP/1.0 Transfer-Encoding rejection for GET/POST, 8 live tests and 5 independent Pharo-client comparisons |
 | Request routing and response serialization | In-process subset covered | Unchanged routing/export/arity/invocation/JSON methods; 8 Rust tests and 97 explicit expected outcomes compared with independent Pharo objects. Test subclass replaces only mailbox handoff |
-| HTTP server and service lifecycle | In-memory services implemented | Original service start/stop and Smalltalk ZnServer subset over bounded std sockets; 10 Rust server tests, pure Rust demos, focused live tests and mixed peers. General HTTP/URL APIs remain limited |
+| HTTP server and service lifecycle | In-memory services implemented | Original service start/stop and Smalltalk ZnServer subset over bounded std sockets; 10 Rust server tests including shared request/response chunk-extension whitespace coverage, pure Rust demos, focused live tests and mixed peers. General HTTP/URL APIs remain limited |
 | Persistent journals and recovery | Existing format and recovery implemented | Original STJournal executes with std file/stream primitives and CLI-owned exclusive lock; all 15 persistence cases pass on Rust, plus direct binary startup, crash/reacquisition and bidirectional Pharo/Rust replay/locks |
 | Concurrency, admission and failures | Admission and queue cancellation covered | Shared Smalltalk atomic start/cancel with one-second queue wait, bounded tombstones and normal running completion; three capacity plus four deadline HTTP tests on both backends, and 26 process/mailbox comparisons |
 | Service and dependency inspection | Shared Smalltalk implemented | Read-only GET /status identity, aggregate mailbox snapshot and bounded direct-peer liveness; three wire cases on both runtimes, saturated mailbox check, six dispatcher comparisons and copied-binary/configured-name checks |
@@ -485,3 +485,12 @@ maintenance and scheduling guidance above supersedes historical stop instruction
 
 The original migration acceptance is complete. Continue only the user-authorized
 small maintenance schedule under the current business-hours and PR-review rules.
+
+- **2027-01-02, chunk-extension PR integration:** merged current main into the
+  existing review branch without rewriting history. Resolved documentation
+  conflicts by retaining both HTTP/1.0 framing and extension-whitespace limits,
+  and both CLI-help and chunk-decoder work records. The original chunk fix and
+  request/response regressions remain intact. Rechecked 131 offline Rust tests,
+  live HTTP/Pharo-client comparisons, native server/wire/persistence/lifecycle
+  suites and copied-release acceptance with both demos, formatting/Clippy and
+  upstream history. This updates an existing PR; no new PR or paired merge.
