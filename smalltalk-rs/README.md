@@ -526,6 +526,9 @@ This is still a partial runtime:
 - Integers are checked signed 64-bit values. Overflow and larger parsed literals
   fail explicitly; arbitrary-precision integers, fractions, and numeric class/identity
   parity outside the normal small-integer range remain to be implemented.
+  Remainder remains valid when only the unused quotient would overflow:
+  `-9223372036854775808 \\ -1` returns zero. Dividing the same operands with
+  `//` still fails, as do division and remainder by zero.
 - The core class hierarchy is a bootstrap subset. Full metaclasses, class variables,
   class redefinition, full collections, mutable string operations,
   and the full exception hierarchy/protocol are pending. Unsupported sends fail.
@@ -845,7 +848,7 @@ expected trees, malformed input, byte offsets, and excessive nesting. These are
 syntax checks; they do not establish execution compatibility.
 
 The execution suite loads the shared service definitions and original test
-objects in independent Rust and Pharo runtimes. It compares 137 results and 29
+objects in independent Rust and Pharo runtimes. It compares 141 results and 29
 failures, covering local counter and inventory state/validation, dictionary copies,
 equal-key lookup, nil values, custom equality, sorting, reservation deduplication,
 out-of-stock retries, defensive copies, inheritance, class-side lookup,

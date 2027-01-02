@@ -557,6 +557,11 @@ impl Runtime {
                         "<=" => Ok(Value::Boolean(n <= rhs)),
                         ">=" => Ok(Value::Boolean(n >= rhs)),
                         _ => {
+                            // The quotient overflows here, but the remainder is
+                            // still representable. Do not evaluate MIN % -1.
+                            if selector == "\\\\" && n == i64::MIN && rhs == -1 {
+                                return Ok(Value::Integer(0));
+                            }
                             let mut quotient = n
                                 .checked_div(rhs)
                                 .ok_or_else(|| failure("Division by zero or integer overflow"))?;

@@ -25,6 +25,8 @@ def main():
         (ROOT / 'examples/counter-local.st').read_text(),
         '', '1 + 2 * 3', '1 + (2 * 3)', '1-2 abs',
         '-7 // 3', '7 // -3', '-7 \\\\ 3', '7 \\\\ -3',
+        '-9223372036854775808 \\\\ -1', '9223372036854775807 \\\\ -1',
+        '1 \\\\ -9223372036854775808', '-9223372036854775808 \\\\ 3',
         '3 negated abs', '4 between: 1 and: 5',
         'nil', 'true not', 'false ifTrue: [ self error: \'must not run\' ]',
         'true ifTrue: [ 1 ] ifFalse: [ 2 ]', 'false ifFalse: [ 3 ] ifTrue: [ 4 ]',
