@@ -348,7 +348,8 @@ fn request(url: &str, body: &[u8], timeout: Duration, get: bool) -> Result<Respo
             return Err(error("Invalid HTTP status"));
         }
         let mut pieces = status.splitn(3, ' ');
-        if !matches!(pieces.next(), Some("HTTP/1.1" | "HTTP/1.0")) {
+        let version = pieces.next();
+        if !matches!(version, Some("HTTP/1.1" | "HTTP/1.0")) {
             return Err(error("Unsupported HTTP response version"));
         }
         let digits = pieces.next().unwrap_or("");
@@ -383,6 +384,9 @@ fn request(url: &str, body: &[u8], timeout: Duration, get: bool) -> Result<Respo
                         .map_err(|_| error("Content-Length overflow"))?,
                 );
             } else if name.eq_ignore_ascii_case("transfer-encoding") {
+                if version == Some("HTTP/1.0") {
+                    return Err(error("Transfer-Encoding requires HTTP/1.1"));
+                }
                 if chunked || !value.eq_ignore_ascii_case("chunked") {
                     return Err(error("Unsupported Transfer-Encoding"));
                 }

@@ -2,8 +2,9 @@
 
 **Current direction:** the [smalltalk-rs migration roadmap](smalltalk-rs/ROADMAP.md)
 supersedes this historical plan. Its cluster acceptance needs are now complete
-on the unmerged Rust review stack; see the acceptance report below. This document
-preserves the Pharo implementation's development record.
+on `main` after the user-authorized stack merge; see the acceptance report below.
+Small maintenance now runs every day, 09:00–17:00 Asia/Tokyo, through PRs. This
+document preserves the Pharo implementation's dated development record.
 
 Build one coherent, local order-and-inventory example using separate Pharo VMs
 and Smalltalk HTTP messages. Keep the counter demo as a small introduction and
@@ -37,10 +38,10 @@ run; split the milestones below into smaller changes as needed.
    Read-only `/status` now exposes configured identity, mailbox usage and bounded
    direct-dependency health on both runtimes. Optional request IDs now propagate
    through proxy calls with structured stderr records; milestone complete.
-8. **Complete runnable example — complete on the Rust PR stack.** The
+8. **Complete runnable example — complete on `main`.** The
    [acceptance scenario](smalltalk-rs/ACCEPTANCE.md) automates clean startup,
    shutdown, concurrency, correlated workflow, restart and failure recovery.
-   The stack remains unmerged for user review; no automatic main update.
+   The user authorized the ordered stack merge; future changes still need PR review.
 
 ## Completion checks
 
@@ -203,6 +204,21 @@ of production readiness or unlimited future feature work.
   explicit limits. No application/runtime/protocol/history changes were needed.
   The documented example is complete on the review stack; PRs remain unmerged.
   Stop the scheduled loop now rather than adding unrelated features.
+
+- **2026-12-30, resumed maintenance — native help:** added `smalltalk-rs --help`
+  and `-h`, listing service and source-tool commands without needing a checkout,
+  runtime configuration or PATH. Invalid invocations still fail on stderr.
+  CLI tests and the copied-release acceptance scenario cover help alongside
+  existing cluster behavior. This is a small usability change under the user's
+  resumed business-hours maintenance scope; Smalltalk behavior and history stay
+  unchanged.
+  Validation: 130 offline Rust tests, copied-release standalone acceptance with
+  both demos, formatting/Clippy and original-history verification pass. No Pharo
+  comparison was needed because language and service execution are unchanged.
+  Follow-up: unknown two-argument commands and malformed help invocations now
+  report usage before reading source files. The CLI regression reproduced the
+  previous misleading file-not-found error and preserves real source-tool file
+  errors; offline Rust checks and standalone acceptance pass again.
 
 - **2026-12-31, resumed maintenance — integer remainder boundary:** corrected
   signed 64-bit minimum modulo -1 to return zero without evaluating the
