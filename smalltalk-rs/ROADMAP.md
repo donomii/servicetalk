@@ -65,7 +65,7 @@ changes and preserve bounded waiting, diagnostics and end-to-end reproducibility
 | Required Pharo core APIs | Partial | Original Smalltalk collections, search/filter, Exception/Error and request/response objects support local inventory, pending-order listing and original request dispatch; broad core APIs/hierarchy remain pending |
 | Exception handling and cleanup | Abortive subset | Dynamic `on:do:`, explicit signals, message text, `pass`, nonlocal return and ensure ordering; original service status branches; 10 tests plus Pharo comparisons. Resumption/retry and specific native fault types pending |
 | Runtime lifetime and numeric parity | Partial | Arena retains allocations; GC and arbitrary-precision integers pending |
-| Wire JSON | Service data subset implemented | Original parser/encoder and STONJSON compatibility calls; 10 Rust tests, 32 documents / 13 programs / 11 failures compared with Pharo; i64/finite binary64 and documented limits |
+| Wire JSON | Service data subset implemented | Original parser/encoder and STONJSON compatibility calls; 11 Rust tests, including exact 4 MiB wire-byte boundaries for ASCII, escapes and UTF-8; 32 documents / 13 programs / 11 failures compared with Pharo; i64/finite binary64 and documented limits |
 | Outbound HTTP and mixed peers | Initial client subset | Unchanged proxy, facade and selected order methods execute on Rust with Pharo peers; 14 HTTP Rust tests including HTTP/1.0 Transfer-Encoding rejection for GET/POST, 8 live tests and 5 independent Pharo-client comparisons |
 | Request routing and response serialization | In-process subset covered | Unchanged routing/export/arity/invocation/JSON methods; 8 Rust tests and 97 explicit expected outcomes compared with independent Pharo objects. Test subclass replaces only mailbox handoff |
 | HTTP server and service lifecycle | In-memory services implemented | Original service start/stop and Smalltalk ZnServer subset over bounded std sockets; 10 Rust server tests, pure Rust demos, focused live tests and mixed peers. General HTTP/URL APIs remain limited |
@@ -483,5 +483,20 @@ maintenance and scheduling guidance above supersedes historical stop instruction
   minute gaps and PR-only review. Verified schedule wording, relative links,
   whitespace and preserved upstream history; no runtime tests were needed.
 
+- **2027-01-01, JSON byte-limit boundary coverage:** added a codec regression
+  accepting strings exactly at the 4 MiB encoded-document limit and rejecting
+  one extra byte. ASCII, escaped newlines, three-byte and four-byte Unicode
+  fixtures check wire bytes rather than character count, for both parser and
+  encoder. No runtime behavior or compatibility scope changed. Offline Rust
+  tests, JSON/Pharo comparisons, formatting, Clippy and history verification pass.
+
 The original migration acceptance is complete. Continue only the user-authorized
 small maintenance schedule under the current business-hours and PR-review rules.
+
+- **2027-01-02, JSON boundary PR integration:** normally merged current main
+  into the existing test branch, resolving the README count conflict by retaining
+  both the JSON-boundary and CLI-help tests (132 Rust tests total). The original
+  JSON regression is unchanged. Offline Rust tests, JSON/Pharo comparisons,
+  copied-release standalone acceptance with help and both demos, formatting,
+  Clippy and preserved-history checks pass. No new PR or paired merge; no new
+  runtime behavior or compatibility scope.

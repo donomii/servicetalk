@@ -864,8 +864,9 @@ the lexical/parser comparisons (22 files, 8,729 spans and 295 declarations total
 The execution oracle uses Pharo's own core methods; it does not install the new
 embedded core into Pharo, so result comparison remains independent.
 
-Ten JSON Rust tests check syntax/Unicode, numeric boundaries, encoding, malformed
-input, depth/node/byte limits, real mutable dictionaries, shared containers,
+Eleven JSON Rust tests check syntax/Unicode, numeric boundaries, encoding, malformed
+input, depth/node/byte limits (including exact ASCII/escaped/UTF-8 boundaries),
+real mutable dictionaries, shared containers,
 catchable errors, bounded intermediate copies and original inventory validation.
 The separate wire suite compares 32 parsed documents, 13 encoded programs and
 11 failures with Pharo, including configurations, journal-shaped records and
@@ -888,7 +889,7 @@ it replaces only the mailbox handoff and opens no listener.
 Nineteen process tests and twenty-six differential process/mailbox scenarios are
 described above. Ten HTTP server tests, eight file/core tests, six configuration/path tests,
 four native supervision tests and added GET/environment coverage bring the total
-to 130 runtime tests, plus a CLI help/usage test (131 total). The separate Rust server target runs 62 shared wire tests plus optional mixed correlation.
+to 131 runtime tests, plus a CLI help/usage test (132 total). The separate Rust server target runs 62 shared wire tests plus optional mixed correlation.
 `tests/rust_files.py` compares six file/collection results, four failures and
 final file bytes with independent Pharo; mixed persistence tests replay each
 backend's journals and check mutual exclusion in both directions.

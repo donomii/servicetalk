@@ -118,6 +118,36 @@ fn encoder_escapes_controls_and_rejects_nonfinite_numbers_and_oversized_document
 }
 
 #[test]
+fn json_byte_limit_accepts_exact_size_and_counts_utf8_and_escapes() {
+    // The quotes consume two bytes; UTF-8 and JSON escapes consume wire bytes,
+    // not one byte per Smalltalk/Rust character.
+    let payload_bytes = json::MAX_BYTES - 2;
+    for (unit, encoded_bytes) in [("x", 1), ("\n", 2), ("日", 3), ("😀", 4)] {
+        let text =
+            unit.repeat(payload_bytes / encoded_bytes) + &"x".repeat(payload_bytes % encoded_bytes);
+        let value = Json::String(text.clone());
+        let encoded = json::stringify(&value).unwrap();
+        assert_eq!(encoded.len(), json::MAX_BYTES, "{unit:?}");
+        assert_eq!(json::parse(&encoded).unwrap(), value, "{unit:?}");
+
+        let too_large = Json::String(text + "x");
+        assert_eq!(
+            json::stringify(&too_large).unwrap_err().message,
+            "JSON byte limit exceeded",
+            "{unit:?}"
+        );
+        let mut too_large_wire = encoded;
+        too_large_wire.insert(too_large_wire.len() - 1, 'x');
+        assert_eq!(too_large_wire.len(), json::MAX_BYTES + 1);
+        assert_eq!(
+            json::parse(&too_large_wire).unwrap_err().message,
+            "JSON byte limit exceeded",
+            "{unit:?}"
+        );
+    }
+}
+
+#[test]
 fn parser_and_encoder_bound_nesting_and_node_count() {
     assert!(json::parse(&format!("{}0{}", "[".repeat(64), "]".repeat(64))).is_ok());
     let source = format!("{}0{}", "[".repeat(65), "]".repeat(65));
