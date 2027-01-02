@@ -74,7 +74,7 @@ changes and preserve bounded waiting, diagnostics and end-to-end reproducibility
 | Service and dependency inspection | Shared Smalltalk implemented | Read-only GET /status identity, aggregate mailbox snapshot and bounded direct-peer liveness; three wire cases on both runtimes, saturated mailbox check, six dispatcher comparisons and copied-binary/configured-name checks |
 | Request correlation and logs | Shared Smalltalk implemented | Optional requestId validation/forwarding, explicit dynamic context handoff and JSON-line stderr records; five shared HTTP cases plus bidirectional mixed peers, queue-expiry audit, 13 dispatcher comparisons and generic binding/stdio tests |
 | Cluster configuration and lifecycle | Native Linux x86-64 supervision implemented | Smalltalk validation and readiness; native embedded serve/client/demo/cluster commands, own-child groups, all-port preflight, SIGINT/SIGTERM and bounded reverse cleanup. Nine focused lifecycle/readiness cases plus internal failure/timeout/stop tests; release signal tests pass. Pharo reference launcher retained |
-| Complete Rust-only cluster | Documented example acceptance complete on Linux x86-64 | Copied binary runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 62 shared Rust wire cases use the native launcher. Clean offline release-build acceptance now covers persistent workflow, concurrency, correlation, outage/pending recovery, service crash, bounded cleanup and both demos from a copied binary; documented language/arena limits remain |
+| Complete Rust-only cluster | Documented example acceptance complete on Linux x86-64 | Copied binary provides command help and runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 62 shared Rust wire cases use the native launcher. Clean offline release-build acceptance now covers persistent workflow, concurrency, correlation, outage/pending recovery, service crash, bounded cleanup and both demos from a copied binary; documented language/arena limits remain |
 
 Tokenizer success is not full compatibility. Preserve failures and unsupported
 constructs in this matrix as the scope grows. Use only public external references
@@ -492,3 +492,11 @@ maintenance and scheduling guidance above supersedes historical stop instruction
 
 The original migration acceptance is complete. Continue only the user-authorized
 small maintenance schedule under the current business-hours and PR-review rules.
+
+- **2027-01-02, JSON boundary PR integration:** normally merged current main
+  into the existing test branch, resolving the README count conflict by retaining
+  both the JSON-boundary and CLI-help tests (132 Rust tests total). The original
+  JSON regression is unchanged. Offline Rust tests, JSON/Pharo comparisons,
+  copied-release standalone acceptance with help and both demos, formatting,
+  Clippy and preserved-history checks pass. No new PR or paired merge; no new
+  runtime behavior or compatibility scope.
