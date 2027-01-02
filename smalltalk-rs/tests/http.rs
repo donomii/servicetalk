@@ -162,6 +162,40 @@ fn chunked_responses_extensions_trailers_and_informational_headers() {
 }
 
 #[test]
+fn http10_transfer_encoding_is_rejected_for_get_and_post() {
+    for get in [false, true] {
+        for raw in [
+            "HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n\r\n",
+            "HTTP/1.0 304 Not Modified\r\nTransfer-Encoding: chunked\r\n\r\n",
+            "HTTP/1.0 100 Continue\r\nTransfer-Encoding: chunked\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+        ] {
+            let (url, handle) = server(raw.as_bytes().to_vec());
+            let result = if get {
+                http::get(&url, Duration::from_secs(1))
+            } else {
+                http::post(&url, b"{}", Duration::from_secs(1))
+            };
+            handle.join().unwrap();
+            assert!(result.is_err(), "get={get}, {raw:?}: {result:?}");
+        }
+        for raw in [
+            "HTTP/1.0 200 OK\r\nContent-Length: 1\r\n\r\na",
+            "HTTP/1.0 200 OK\r\n\r\na",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n\r\n",
+        ] {
+            let (url, handle) = server(raw.as_bytes().to_vec());
+            let result = if get {
+                http::get(&url, Duration::from_secs(1))
+            } else {
+                http::post(&url, b"{}", Duration::from_secs(1))
+            };
+            handle.join().unwrap();
+            assert_eq!(result.unwrap().body, b"a", "get={get}, {raw:?}");
+        }
+    }
+}
+
+#[test]
 fn malformed_or_ambiguous_framing_is_rejected() {
     for raw in [
         "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n",

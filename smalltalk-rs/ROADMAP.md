@@ -1,25 +1,29 @@
 # smalltalk-rs migration roadmap
 
-User direction, 2026-12-29: replace the Pharo runtime gradually with an original,
-self-contained Smalltalk written in Rust, using only Rust core/alloc/std. Work
-continues at all hours, including weekends, with varied 40–50 minute wakeups.
-Tasks may be any size, but exactly one task is active at a time. Finish, verify,
-and deliver it before selecting another; resume unfinished work across wakeups.
-Each task is a separate PR for later user review; never merge automatically
-or push directly to main. Preserve all existing Pharo history and provenance.
+Current direction, 2026-12-31: maintain the completed example using an original,
+self-contained Smalltalk written in Rust, with only core/alloc/std. Make one
+small, useful change at a time every day, 09:00–17:00 Asia/Tokyo, with
+varied 40–50 minute wakeups. Skip scheduled development outside those hours;
+resume unfinished work in the next window without overlap or catch-up runs.
+Finish, verify and deliver each change through a PR before choosing another.
+Never merge without explicit user authorization or push directly to main.
+Preserve all existing Pharo history and provenance.
 
 Implement enough of Smalltalk to run the existing programs faithfully, rather
 than translating their business logic into Rust. Keep the reference implementation
 runnable until the replacement passes its acceptance checks. Broader language
 compatibility may follow only where required by the existing project.
 
-
 **Status, 2026-12-30:** the documented Rust-only example and its planned acceptance
-checks are complete on the review stack. See [ACCEPTANCE.md](ACCEPTANCE.md) for
-reproduction and limits. PRs remain unmerged for user review. Stop scheduled
-implementation now; further changes require a new user-directed scope.
+checks are complete on `main` after the user-authorized ordered merge of PRs
+#2–#17. See [ACCEPTANCE.md](ACCEPTANCE.md) for reproduction and limits. The user
+resumed small business-hours maintenance; preserve the acceptance baseline and
+do not manufacture busywork or expand into a large new project.
 
 ## Reviewable stages
+
+These stages describe the original migration, now complete for the documented
+example; dated entries below preserve the status at each increment's delivery.
 
 1. **Lexical foundation:** standard-library-only crate, source spans, CLI, and
    differential token boundaries against the current `.st` corpus.
@@ -44,11 +48,9 @@ implementation now; further changes require a new user-directed scope.
    handling, overload, and recovery. Remove the runtime requirement for Pharo
    only after parity is demonstrated; keep its historical source and tags.
 
-Scope each task for a useful coherent outcome, with no artificial size or duration
-limit. Keep PRs reviewable and tasks sequential. Reuse existing integration tests by
-selecting a backend as soon as the Rust runtime can execute services. Keep
-unfinished original cluster acceptance requirements (bounded waiting, diagnostics,
-and end-to-end reproducibility) visible rather than silently dropping them.
+Keep maintenance changes small, coherent and sequential, with meaningful checks
+appropriate to their scope. Reuse the existing integration tests when behavior
+changes and preserve bounded waiting, diagnostics and end-to-end reproducibility.
 
 ## Compatibility matrix
 
@@ -64,7 +66,7 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 | Exception handling and cleanup | Abortive subset | Dynamic `on:do:`, explicit signals, message text, `pass`, nonlocal return and ensure ordering; original service status branches; 10 tests plus Pharo comparisons. Resumption/retry and specific native fault types pending |
 | Runtime lifetime and numeric parity | Partial | Arena retains allocations; GC and arbitrary-precision integers pending |
 | Wire JSON | Service data subset implemented | Original parser/encoder and STONJSON compatibility calls; 10 Rust tests, 32 documents / 13 programs / 11 failures compared with Pharo; i64/finite binary64 and documented limits |
-| Outbound HTTP and mixed peers | Initial client subset | Unchanged proxy, facade and selected order methods execute on Rust with Pharo peers; 12 HTTP Rust tests, 8 live tests and 5 independent Pharo-client comparisons |
+| Outbound HTTP and mixed peers | Initial client subset | Unchanged proxy, facade and selected order methods execute on Rust with Pharo peers; 14 HTTP Rust tests including HTTP/1.0 Transfer-Encoding rejection for GET/POST, 8 live tests and 5 independent Pharo-client comparisons |
 | Request routing and response serialization | In-process subset covered | Unchanged routing/export/arity/invocation/JSON methods; 8 Rust tests and 97 explicit expected outcomes compared with independent Pharo objects. Test subclass replaces only mailbox handoff |
 | HTTP server and service lifecycle | In-memory services implemented | Original service start/stop and Smalltalk ZnServer subset over bounded std sockets; 10 Rust server tests including shared request/response chunk-extension whitespace coverage, pure Rust demos, focused live tests and mixed peers. General HTTP/URL APIs remain limited |
 | Persistent journals and recovery | Existing format and recovery implemented | Original STJournal executes with std file/stream primitives and CLI-owned exclusive lock; all 15 persistence cases pass on Rust, plus direct binary startup, crash/reacquisition and bidirectional Pharo/Rust replay/locks |
@@ -72,13 +74,39 @@ and end-to-end reproducibility) visible rather than silently dropping them.
 | Service and dependency inspection | Shared Smalltalk implemented | Read-only GET /status identity, aggregate mailbox snapshot and bounded direct-peer liveness; three wire cases on both runtimes, saturated mailbox check, six dispatcher comparisons and copied-binary/configured-name checks |
 | Request correlation and logs | Shared Smalltalk implemented | Optional requestId validation/forwarding, explicit dynamic context handoff and JSON-line stderr records; five shared HTTP cases plus bidirectional mixed peers, queue-expiry audit, 13 dispatcher comparisons and generic binding/stdio tests |
 | Cluster configuration and lifecycle | Native Linux x86-64 supervision implemented | Smalltalk validation and readiness; native embedded serve/client/demo/cluster commands, own-child groups, all-port preflight, SIGINT/SIGTERM and bounded reverse cleanup. Nine focused lifecycle/readiness cases plus internal failure/timeout/stop tests; release signal tests pass. Pharo reference launcher retained |
-| Complete Rust-only cluster | Documented example acceptance complete on Linux x86-64 | Copied binary runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 62 shared Rust wire cases use the native launcher. Clean offline release-build acceptance now covers persistent workflow, concurrency, correlation, outage/pending recovery, service crash, bounded cleanup and both demos from a copied binary; documented language/arena limits remain |
+| Complete Rust-only cluster | Documented example acceptance complete on Linux x86-64 | Copied binary provides command help and runs both demos, native clients/services and configured persistent clusters without source checkout, PATH, Python or Pharo. All 62 shared Rust wire cases use the native launcher. Clean offline release-build acceptance now covers persistent workflow, concurrency, correlation, outage/pending recovery, service crash, bounded cleanup and both demos from a copied binary; documented language/arena limits remain |
 
 Tokenizer success is not full compatibility. Preserve failures and unsupported
 constructs in this matrix as the scope grows. Use only public external references
 and no third-party implementation dependencies.
 
+## Maintenance increments
+
+- **2026-12-30, HTTP/1.0 response framing:** reject Transfer-Encoding on
+  HTTP/1.0 client responses, matching the existing inbound constraint and
+  [RFC 9112 section 6.1](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.1).
+  A regression first reproduced the invalid acceptance. GET/POST fixtures cover
+  final, bodyless and informational rejection and preserve valid HTTP/1.0 fixed
+  and close-delimited responses plus HTTP/1.1 chunked responses. This strict
+  malformed-input policy does not imply full Pharo parity. No dependencies,
+  Smalltalk behavior, journal format or upstream history changed.
+  Validation: 130 offline Rust tests, 8 live HTTP cases with 5 independent
+  Pharo-client comparisons, all 62 reference wire cases, both Pharo demos,
+  standalone Rust acceptance (including both embedded demos), formatting,
+  Clippy and original-history verification pass.
+
 ## Review and delivery
+
+On 2026-12-30, the user explicitly authorized merging the open stack in order.
+PRs #2–#17 were retargeted to `main` after each predecessor landed and merged
+with merge commits, ending at
+[363c4c0eaf](https://github.com/donomii/servicetalk/commit/363c4c0eafe4804480cb06b11d8dcbb0a5619a13).
+Every original head remains an ancestor; at the merge, the source tree matched
+the tested acceptance head. That authorization does not permit merging future PRs.
+New independent maintenance branches start from current `origin/main`; stack
+only when a new change needs an unmerged predecessor.
+
+### Original delivery record
 
 First branch: `smalltalk-rs/001-lexer`, based on `origin/main` at `97508671cd`.
 Its review is [PR #1](https://github.com/donomii/servicetalk/pull/1), merged at
@@ -139,6 +167,9 @@ increment, retain its PR description, report the blocker, and resolve delivery
 before adding another feature.
 
 ## Completed increments
+
+Dated entries retain their original delivery status and next steps. Current
+maintenance and scheduling guidance above supersedes historical stop instructions.
 
 - **2026-12-29, first increment:** added the original Rust tokenizer and CLI with
   no dependency crates. Six unit tests and differential scanning of all six
@@ -440,5 +471,26 @@ before adding another feature.
   Pharo parity or a main-branch update. The planned scope is finished. Stop the
   automation after publishing this final PR; do not add features indefinitely.
 
-Stop the automation and report completion once the complete Rust-only cluster
-runs independently and every planned compatibility/acceptance check passes.
+- **2026-12-30, maintenance status refresh:** corrected the current instructions,
+  READMEs and acceptance report after the user-authorized stack merge and resumed
+  small business-hours schedule. Preserved the dated migration record and
+  acceptance evidence. Checked the merge ancestry, local documentation links and
+  whitespace; no runtime or test changes were needed.
+
+- **2026-12-31, daily work-hours clarification:** updated current instructions,
+  READMEs and acceptance guidance to match the user's every-day 09:00–17:00
+  Asia/Tokyo window, including weekends. Preserved small changes, varied 40–50
+  minute gaps and PR-only review. Verified schedule wording, relative links,
+  whitespace and preserved upstream history; no runtime tests were needed.
+
+The original migration acceptance is complete. Continue only the user-authorized
+small maintenance schedule under the current business-hours and PR-review rules.
+
+- **2027-01-02, chunk-extension PR integration:** merged current main into the
+  existing review branch without rewriting history. Resolved documentation
+  conflicts by retaining both HTTP/1.0 framing and extension-whitespace limits,
+  and both CLI-help and chunk-decoder work records. The original chunk fix and
+  request/response regressions remain intact. Rechecked 131 offline Rust tests,
+  live HTTP/Pharo-client comparisons, native server/wire/persistence/lifecycle
+  suites and copied-release acceptance with both demos, formatting/Clippy and
+  upstream history. This updates an existing PR; no new PR or paired merge.
